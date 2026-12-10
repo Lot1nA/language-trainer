@@ -1,7 +1,7 @@
 // Service worker: aplikacija radi i bez interneta.
 // Strategija "prvo mreža": kad ima interneta uvek se dobija najnovija verzija,
 // a bez interneta se koristi poslednja sačuvana kopija.
-const CACHE = "lt-v3";
+const CACHE = "lt-v4";
 const SHELL = [
   "./",
   "index.html",

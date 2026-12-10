@@ -805,6 +805,8 @@ function hasErrors(i) {
   const s = session.st[i];
   return s.typingWrong + s.speechWrong + s.choiceWrong > 0;
 }
+/** Rečenica nije urađena čisto: ima grešaka ili je ostala nerešena. */
+function missed(i) { return hasErrors(i) || !isSolved(i); }
 function solvedCount() { return session ? session.items.filter((_, i) => isSolved(i)).length : 0; }
 function choicesEnabled(i) {
   const s = session.st[i], it = session.items[i];
@@ -822,6 +824,7 @@ function renderPlayer() {
           <span class="muted" id="ptProgress"></span>
         </div>
         <button class="icon-btn" data-act="settings" aria-label="Podešavanja" title="Podešavanja">${icon("sliders")}</button>
+        <button class="btn btn-ghost btn-sm" data-act="finishEarly" title="Završi vežbu i vidi rezultat">${icon("check")}<span>Završi</span></button>
       </div>
       <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
       <div class="dots" id="dots" role="tablist" aria-label="Rečenice"></div>
@@ -986,7 +989,7 @@ function refreshPlayer() {
   const allSolved = done === total;
   $("#btnPrev").disabled = i === 0;
   const next = $("#btnNext");
-  next.querySelector("span").textContent = allSolved ? "Završi" : i === total - 1 ? "Nerešene" : "Sledeća";
+  next.querySelector("span").textContent = allSolved || i === total - 1 ? "Završi" : "Sledeća";
   next.classList.toggle("pulse", solved);
   next.classList.toggle("btn-primary", solved || allSolved);
   next.classList.toggle("btn-ghost", !(solved || allSolved));
@@ -1143,11 +1146,26 @@ actions.prev = () => goToIndex(session.index - 1);
 actions.next = () => {
   const total = session.items.length;
   if (solvedCount() === total) return finishSession();
-  for (let step = 1; step <= total; step++) {
-    const k = (session.index + step) % total;
-    if (!isSolved(k) || step === 1 && session.index < total - 1) return goToIndex(k);
-  }
+  if (session.index < total - 1) return goToIndex(session.index + 1);
+  askFinish();
 };
+actions.finishEarly = () => {
+  if (solvedCount() === session.items.length) return finishSession();
+  askFinish();
+};
+/** Ostale su nerešene rečenice – pitaj da li da završi ili da se vrati na njih. */
+async function askFinish() {
+  const left = session.items.map((_, i) => i).filter(i => !isSolved(i));
+  const n = left.length;
+  const choice = await actionSheet(
+    `${n} ${plural(n, "rečenica je ostala nerešena", "rečenice su ostale nerešene", "rečenica je ostalo nerešeno")}`,
+    [
+      { act: "finish", icon: "check", label: "Završi vežbu i vidi rezultat" },
+      { act: "goto", icon: "right", label: `Vrati se na nerešenu (${left[0] + 1}. rečenica)` },
+    ]);
+  if (choice === "finish") finishSession();
+  else if (choice === "goto") goToIndex(left[0]);
+}
 actions.jump = el => goToIndex(+el.dataset.i);
 actions.exitPlayer = () => go("#/");
 
@@ -1188,7 +1206,7 @@ function finishSession() {
       title: session.title,
       source: session.meta.source,
       total: session.items.length,
-      clean: session.items.filter((_, i) => !hasErrors(i)).length,
+      clean: session.items.filter((_, i) => !missed(i)).length,
       typingWrong: st.reduce((a, s) => a + s.typingWrong, 0),
       speechWrong: st.reduce((a, s) => a + s.speechWrong, 0),
       choiceWrong: st.reduce((a, s) => a + s.choiceWrong, 0),
@@ -1207,10 +1225,10 @@ function fmtDuration(sec) {
 function renderResults() {
   if (!session || !session.finished) return go("#/", true);
   const total = session.items.length;
-  const clean = session.items.filter((_, i) => !hasErrors(i)).length;
+  const clean = session.items.filter((_, i) => !missed(i)).length;
   const pct = Math.round((clean / total) * 100);
   const msg = pct === 100 ? "Savršeno – bez ijedne greške!" : pct >= 80 ? "Odlično urađeno!" : pct >= 50 ? "Dobro je, samo nastavi!" : "Vežba čini majstora – probaj ponovo.";
-  const withErrors = session.items.map((_, i) => i).filter(hasErrors);
+  const withErrors = session.items.map((_, i) => i).filter(missed);
   const sec = Math.round((Date.now() - session.started) / 1000);
 
   view.innerHTML = `
@@ -1225,7 +1243,7 @@ function renderResults() {
       </section>
 
       <div class="btn-row">
-        ${withErrors.length ? `<button class="btn btn-primary" data-act="retryErrors">${icon("refresh")}<span>Ponovi greške (${withErrors.length})</span></button>` : ""}
+        ${withErrors.length ? `<button class="btn btn-primary" data-act="retryErrors">${icon("refresh")}<span>Ponovi promašene (${withErrors.length})</span></button>` : ""}
         <button class="btn ${withErrors.length ? "btn-ghost" : "btn-primary"}" data-act="retryAll">${icon("refresh")}<span>Ponovi celu</span></button>
         ${session.gen ? `<button class="btn btn-ghost" data-act="genAgain">${icon("sparkles")}<span>Nova generisana</span></button>` : ""}
         <a class="btn btn-ghost" href="#/">${icon("book")}<span>Lekcije</span></a>
@@ -1241,9 +1259,10 @@ function renderResults() {
               s.speechWrong ? `<span class="tag bad">Govor: ${s.speechWrong}</span>` : "",
               s.choiceWrong ? `<span class="tag bad">Izbor: ${s.choiceWrong}</span>` : "",
               s.speechSkipped ? `<span class="tag">Govor preskočen</span>` : "",
+              !isSolved(i) ? `<span class="tag bad">Nije urađeno</span>` : "",
             ].join("");
-            return `<li class="${hasErrors(i) ? "has-err" : ""}">
-              <span class="rl-icon">${icon(hasErrors(i) ? "x" : "check")}</span>
+            return `<li class="${missed(i) ? "has-err" : ""}">
+              <span class="rl-icon">${icon(missed(i) ? "x" : "check")}</span>
               <div><b>${esc(it.text)}</b><span class="muted">${esc(it.translation)}</span>${tags ? `<div class="tags">${tags}</div>` : ""}</div>
               <button class="icon-btn" data-act="sayResult" data-i="${i}" aria-label="Poslušaj">${icon("volume")}</button>
             </li>`;
@@ -1259,7 +1278,7 @@ actions.sayResult = el => {
 };
 actions.retryAll = () => startSession({ title: session.title, content: session.content, lessonId: session.lessonId, gen: session.gen });
 actions.retryErrors = () => {
-  const keep = session.items.map((_, i) => i).filter(hasErrors);
+  const keep = session.items.map((_, i) => i).filter(missed);
   const old = session;
   session = {
     ...old,
