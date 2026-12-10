@@ -6,6 +6,7 @@ import { BUILTIN } from "./builtin.js";
 import { generateLesson, availableCount } from "./generator.js";
 import { GEN_LANGS, TOPICS, LEVELS } from "./bank.js";
 import * as review from "./review.js";
+import { aiEnabled, aiGenerate, AI_LANGS, AI_LEVELS, AI_TOPIC_IDEAS } from "./ai.js";
 
 // ====================================================================
 // Pomoćne funkcije
@@ -230,6 +231,7 @@ function route() {
   fn(...(hash.match(re) || []).slice(1));
 }
 window.addEventListener("hashchange", route);
+const currentRoute = () => document.body.dataset.view;
 
 // Centralno rukovanje klikovima preko data-act atributa.
 const actions = {};
@@ -412,11 +414,16 @@ actions.lessonMenu = async el => {
 let genOpts = {
   lang: "en", topics: Object.keys(TOPICS), level: "A1", easier: false, count: 10,
   gaps: true, choice: true, qa: true, random: true,
+  source: "bank", aiLang: "Engleski", aiLevel: "B1", aiTopic: "",
   ...(settings.gen || {}),
 };
 let genResult = null;
+let genBusy = false;
+let genError = "";
 
 function renderGenerator() {
+  if (!aiEnabled()) genOpts.source = "bank";
+  if (genOpts.source === "ai") return renderAiGenerator();
   if (!LEVELS[genOpts.level]) genOpts.level = "A1";
   genOpts.levels = selectedLevels();
   const avail = Math.max(5, availableCount(genOpts.topics, genOpts.levels));
@@ -424,6 +431,7 @@ function renderGenerator() {
   view.innerHTML = `
     <div class="page narrow">
       <h1 class="page-title">${icon("sparkles")} Generiši lekciju</h1>
+      ${sourceSwitch()}
       <p class="muted">Izaberi jezik i teme, a aplikacija sastavlja vežbu od proverenih rečenica sa prevodom na srpski. Svaki put dobijaš drugačiji raspored, praznine i ponuđene odgovore.</p>
 
       <div class="panel form">
@@ -493,6 +501,115 @@ function renderGenerator() {
 
 function saveGenOpts() { updateSettings({ gen: genOpts }); }
 
+function sourceSwitch() {
+  if (!aiEnabled()) return "";
+  const ai = genOpts.source === "ai";
+  return `
+    <div class="segmented" role="group" aria-label="Izvor rečenica">
+      <button type="button" class="${ai ? "" : "on"}" data-act="genSource" data-source="bank" aria-pressed="${!ai}">${icon("book")}<span>Banka rečenica</span></button>
+      <button type="button" class="${ai ? "on" : ""}" data-act="genSource" data-source="ai" aria-pressed="${ai}">${icon("sparkles")}<span>AI (Gemini)</span></button>
+    </div>`;
+}
+actions.genSource = el => {
+  genOpts.source = el.dataset.source;
+  genResult = null; genError = "";
+  saveGenOpts();
+  renderGenerator();
+};
+
+function renderAiGenerator() {
+  if (!AI_LEVELS[genOpts.aiLevel]) genOpts.aiLevel = "B1";
+  if (!AI_LANGS.includes(genOpts.aiLang)) genOpts.aiLang = "Engleski";
+  const count = Math.min(Math.max(genOpts.count, 3), 15);
+  view.innerHTML = `
+    <div class="page narrow">
+      <h1 class="page-title">${icon("sparkles")} Generiši lekciju</h1>
+      ${sourceSwitch()}
+      <p class="muted">AI piše potpuno nove rečenice na temu koju zadaš – bilo koju. Generisanje traje nekoliko sekundi.</p>
+
+      <div class="panel form">
+        <fieldset>
+          <legend>Jezik koji učiš</legend>
+          <div class="chips">
+            ${AI_LANGS.map(l => `<button type="button" class="chip ${genOpts.aiLang === l ? "on" : ""}" data-act="aiLang" data-lang="${esc(l)}" aria-pressed="${genOpts.aiLang === l}">${esc(l)}</button>`).join("")}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Nivo težine</legend>
+          <div class="chips levels six">
+            ${Object.entries(AI_LEVELS).map(([k, v]) => {
+              const on = genOpts.aiLevel === k;
+              const [code, label] = v.split(" – ");
+              return `<button type="button" class="chip level ${on ? "on" : ""}" data-act="aiLevel" data-level="${k}" aria-pressed="${on}"><b>${code}</b><span>${esc(label)}</span></button>`;
+            }).join("")}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Tema</legend>
+          <input type="text" id="aiTopic" maxlength="100" placeholder="npr. Kod lekara, Razgovor za posao…" value="${esc(genOpts.aiTopic || "")}" autocomplete="off" />
+          <div class="chips ideas">
+            ${AI_TOPIC_IDEAS.map(t => `<button type="button" class="chip" data-act="aiIdea" data-topic="${esc(t)}">${esc(t)}</button>`).join("")}
+          </div>
+          <p class="hint muted">Prazno = mešovite svakodnevne situacije.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Broj rečenica: <output id="countOut">${count}</output></legend>
+          <input type="range" id="genCount" min="3" max="15" step="1" value="${count}" aria-label="Broj rečenica" />
+        </fieldset>
+
+        <fieldset>
+          <legend>Vrste vežbi</legend>
+          <label class="switch"><input type="checkbox" data-gen="gaps" ${genOpts.gaps ? "checked" : ""}/><span></span>Praznine – jedna reč se čuje kao pištanje, pogađaš je iz prevoda</label>
+          <label class="switch"><input type="checkbox" data-gen="choice" ${genOpts.choice ? "checked" : ""}/><span></span>Izbor tačnog prevoda</label>
+          <label class="switch"><input type="checkbox" data-gen="qa" ${genOpts.qa ? "checked" : ""}/><span></span>Pitanja sa ponuđenim odgovorima</label>
+          <label class="switch"><input type="checkbox" data-gen="random" ${genOpts.random ? "checked" : ""}/><span></span>Nasumičan redosled</label>
+        </fieldset>
+
+        <button class="btn btn-primary btn-lg btn-block" data-act="generate" ${genBusy ? "disabled" : ""}>${genBusy ? `<span class="spinner" aria-hidden="true"></span><span>AI piše rečenice…</span>` : `${icon("sparkles")}<span>Generiši sa AI</span>`}</button>
+        <p class="hint muted ai-note">Rečenice piše Google Gemini (besplatna verzija): tema koju upišeš šalje se Google-u i može se koristiti za unapređenje njihovih modela. AI ponekad pogreši u prevodu – ako nešto ne zvuči dobro, lekciju možeš da izmeniš.</p>
+      </div>
+
+      <div id="genPreview">${genError ? `
+        <div class="notice ai-error">${esc(genError)}
+          <div class="btn-row"><button class="btn btn-ghost btn-sm" data-act="generate">${icon("refresh")}<span>Probaj ponovo</span></button>
+          <button class="btn btn-ghost btn-sm" data-act="genSource" data-source="bank">${icon("book")}<span>Koristi banku rečenica</span></button></div>
+        </div>` : ""}</div>
+    </div>`;
+
+  const range = $("#genCount");
+  range.addEventListener("input", () => { genOpts.count = +range.value; $("#countOut").textContent = range.value; saveGenOpts(); });
+  $("#aiTopic").addEventListener("input", e => { genOpts.aiTopic = e.target.value; saveGenOpts(); });
+  view.querySelectorAll("[data-gen]").forEach(cb => cb.addEventListener("change", () => { genOpts[cb.dataset.gen] = cb.checked; saveGenOpts(); }));
+  if (genResult) renderGenPreview();
+}
+actions.aiLang = el => { genOpts.aiLang = el.dataset.lang; genResult = null; saveGenOpts(); renderGenerator(); };
+actions.aiLevel = el => { genOpts.aiLevel = el.dataset.level; genResult = null; saveGenOpts(); renderGenerator(); };
+actions.aiIdea = el => { genOpts.aiTopic = el.dataset.topic; saveGenOpts(); const inp = $("#aiTopic"); if (inp) inp.value = el.dataset.topic; };
+
+function aiOpts() {
+  return {
+    lang: genOpts.aiLang, level: genOpts.aiLevel, topic: genOpts.aiTopic || "",
+    count: Math.min(Math.max(genOpts.count, 3), 15),
+    gaps: genOpts.gaps, choice: genOpts.choice, qa: genOpts.qa, random: genOpts.random,
+  };
+}
+async function runAiGenerate() {
+  if (genBusy) return null;
+  genBusy = true; genError = ""; genResult = null;
+  if (currentRoute() === "generator") renderGenerator();
+  try {
+    return await aiGenerate(aiOpts());
+  } catch (e) {
+    genError = e.message || "AI generisanje nije uspelo.";
+    return null;
+  } finally {
+    genBusy = false;
+  }
+}
+
 actions.genLang = el => { genOpts.lang = el.dataset.lang; genResult = null; saveGenOpts(); renderGenerator(); };
 const LEVEL_HINT = {
   A1: "Kratke, jednostavne rečenice: pozdravi, brojevi, osnovne potrebe.",
@@ -523,7 +640,15 @@ actions.genTopic = el => {
   saveGenOpts();
   renderGenerator();
 };
-actions.generate = () => {
+actions.generate = async () => {
+  if (genOpts.source === "ai" && aiEnabled()) {
+    const r = await runAiGenerate();
+    genResult = r;
+    if (currentRoute() !== "generator") return;
+    renderGenerator();
+    $("#genPreview")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   genResult = generateLesson(genOpts);
   renderGenPreview();
   $("#genPreview").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1345,6 +1470,12 @@ actions.retryErrors = () => {
 };
 actions.genAgain = () => {
   genOpts = { ...genOpts, ...session.gen };
+  if (genOpts.source === "ai" && aiEnabled()) {
+    // AI traje nekoliko sekundi – pređi na generator i pokreni ga tamo (vidi se napredak).
+    go("#/generator");
+    setTimeout(() => actions.generate(), 0);
+    return;
+  }
   genResult = generateLesson(genOpts);
   startSession({ title: genResult.name, content: genResult.content, gen: { ...genOpts } });
 };

@@ -508,3 +508,18 @@ body[data-view="player"] #toast { bottom: calc(96px + env(safe-area-inset-bottom
 .review-notice { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px; line-height: 1.5;
   background: color-mix(in srgb, var(--primary) 10%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
 .review-notice > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--primary); }
+
+/* ================= AI generisanje ================= */
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 4px 0 14px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; }
+.segmented button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.segmented button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.segmented svg { width: 18px; height: 18px; }
+.chips.levels.six { grid-template-columns: repeat(3, 1fr); }
+@media (min-width: 640px) { .chips.levels.six { grid-template-columns: repeat(6, 1fr); } }
+#aiTopic { width: 100%; margin-bottom: 10px; }
+.chips.ideas .chip { font-size: .82rem; padding: 6px 10px; }
+.ai-note { margin: 12px 0 0; font-size: .8rem; line-height: 1.45; }
+.ai-error { display: grid; gap: 10px; }
+.ai-error .btn-row { margin: 0; }
+.spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

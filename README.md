@@ -8,6 +8,7 @@ Ova verzija zamenjuje staru desktop aplikaciju (Flask + PyWebView iz foldera `La
 
 - **Vežba po rečenicama**: slušanje (izgovor uređaja, brzina od 0.6× do 1.2×), izgovaranje (prepoznavanje govora), kucanje sa prikazom grešaka po rečima i slovima, ponuđeni odgovori, pomoć „Rešenje“ i „Prevod“.
 - **Generator lekcija**: 5 jezika (engleski, nemački, italijanski, francuski, španski), 4 nivoa težine (A1, A2, B1, B2), 11 tema. Po jeziku ima 308 rečenica i 41 pitanje, sve sa prevodom na srpski. Svaki put pravi drugačiju vežbu: druge praznine, ponuđene odgovore i redosled. Na B1 i B2 duže rečenice dobijaju po dve praznine, a pogrešni ponuđeni odgovori biraju se sa istog nivoa.
+- **AI generisanje** (opciono): Google Gemini piše nove rečenice na bilo koju temu, 10 jezika, nivoi A1–C2. Ključ je u Cloudflare posredniku, nikad u kodu sajta – vidi `worker/README.md`.
 - **Ponavljanje grešaka**: rečenica u kojoj pogrešiš vraća se sutra, a svaka tačna sve ređe (posle 1, 3, 7, 16 i 35 dana), dok je ne savladaš. Na početnoj se vidi koliko je rečenica na redu danas.
 - **Moje lekcije**: pravljenje, izmena, uvoz i izvoz `.txt` fajlova i **deljenje lekcije linkom**, jer je cela lekcija upisana u sam link.
 - **Rezultat i istorija**: procenat rešenih bez greške, ponavljanje samo pogrešnih rečenica, broj dana vežbanja zaredom.
@@ -56,6 +57,8 @@ js/check.js           ← provera kucanja i govora, prikaz grešaka
 js/audio.js           ← izgovor, pištanje, prepoznavanje govora
 js/generator.js       ← generisanje lekcija
 js/review.js          ← ponavljanje grešaka
+js/ai.js              ← AI generisanje (Gemini preko posrednika)
+worker/worker.js      ← Cloudflare posrednik koji čuva AI ključ (uputstvo: worker/README.md)
 js/bank.js            ← banka rečenica (ovde se dodaju nove rečenice i teme)
 js/builtin.js         ← ugrađene lekcije
 js/store.js           ← čuvanje u browseru
