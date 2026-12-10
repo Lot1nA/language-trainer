@@ -62,4 +62,4 @@ js/store.js           ← čuvanje u browseru
 sw.js, manifest.webmanifest, icons/  ← rad bez interneta i instalacija
 ```
 
-Nove rečenice za generator se dodaju u `js/bank-topics.js` (nove teme) ili `js/bank-more.js`: tema, srpski, prevodi na en, de, it, fr i es, pa nivo (`"A1"`…`"B2"`). Za novi nivo (npr. C1) dovoljno je dodati ga u `LEVELS` i napisati rečenice sa tom oznakom.
+Nove rečenice za generator se dodaju u `js/bank.js`, `js/bank-topics.js` (nove teme) ili `js/bank-more.js`: tema, srpski, prevodi na en, de, it, fr i es, pa nivo (`"A1"`…`"B2"`). Za novi nivo (npr. C1) dovoljno je dodati ga u `LEVELS` i napisati rečenice sa tom oznakom.
