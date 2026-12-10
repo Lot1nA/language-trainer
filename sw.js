@@ -1,7 +1,7 @@
 // Service worker: aplikacija radi i bez interneta.
 // Strategija "prvo mreža": kad ima interneta uvek se dobija najnovija verzija,
 // a bez interneta se koristi poslednja sačuvana kopija.
-const CACHE = "lt-v10";
+const CACHE = "lt-v11";
 const SHELL = [
   "./",
   "index.html",
@@ -17,7 +17,7 @@ const SHELL = [
   "js/bank-topics.js",
   "js/bank-more.js",
   "js/review.js",
-  "js/ai.js",
+  "js/ai.js", "js/gaps.js",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/icon-192.png",

@@ -1,12 +1,13 @@
-import { parseLesson, splitLesson, joinLesson, lessonInfo, lessonLangs, splitLangs, langShort, LANGS, MIXED, shuffle, normalizeText } from "./format.js";
+import { parseLesson, splitLesson, joinLesson, lessonInfo, lessonLangs, splitLangs, langShort, LANGS, MIXED, shuffle, normalizeText, langCode } from "./format.js";
 import { checkTyping, checkSpeech, esc } from "./check.js";
 import { playSentence, stopAudio, listen, stopListening, sttSupported, ttsSupported, voicesFor, unlockAudio } from "./audio.js";
 import * as store from "./store.js";
 import { BUILTIN } from "./builtin.js";
-import { generateLesson, availableCount } from "./generator.js";
+import { generateLesson, availableCount, addGap } from "./generator.js";
 import { GEN_LANGS, TOPICS, LEVELS } from "./bank.js";
 import * as review from "./review.js";
 import { aiEnabled, aiGenerate, aiLangsOf, AI_LANGS, AI_MAX_LANGS, AI_LEVELS, AI_TOPIC_IDEAS } from "./ai.js";
+import { parseGaps, serializeGaps, maskPreview, canGap } from "./gaps.js";
 
 // ====================================================================
 // Pomoćne funkcije
@@ -699,6 +700,7 @@ let genShowOrig = false;
 
 /** Rastavi sadržaj generisane lekcije na redove koje korisnik može da podešava. */
 function genRowsFrom(r) {
+  genGapOpen = -1;
   const [header, ...lines] = r.content.split("\n").filter(l => l.trim());
   const levelOf = tr => r.items.find(it => it.translation === tr)?.level || "";
   const rows = lines.map(line => {
@@ -711,8 +713,97 @@ function genRowsFrom(r) {
       level: levelOf(parts[1]),
     };
   });
-  return { header, rows };
+  return { header, rows, langs: splitLangs(header.split("#")[0]) };
 }
+
+// ---------- Uređivač praznina ----------
+let genGapOpen = -1;
+
+function gapEditor(x, k, langs) {
+  const variants = x.parts[0].split("|");
+  return `
+    <div class="gap-editor">
+      <p class="ge-help">Dodirni reč da je <b>sakriješ</b> (u audiu se čuje pištanje). Kod sakrivene reči dodirni slova koja želiš da se <b>vide</b> u rešenju.</p>
+      ${variants.map((sentence, v) => {
+        const words = parseGaps(sentence);
+        const gaps = words.map((w, i) => ({ w, i })).filter(o => o.w.gap);
+        return `
+        <div class="ge-variant">
+          ${variants.length > 1 ? `<div class="ge-lang">${esc(langs[v] || "")}</div>` : ""}
+          <div class="ge-words">
+            ${words.map((w, i) => canGap(w)
+              ? `<button type="button" class="ge-word ${w.gap ? "on" : ""}" data-act="gapWord" data-k="${k}" data-v="${v}" data-w="${i}" aria-pressed="${w.gap}">${esc(w.pre)}<span>${esc(w.letters.join(""))}</span>${esc(w.post)}</button>`
+              : `<span class="ge-plain">${esc(w.pre + w.letters.join("") + w.post)}</span>`).join("")}
+          </div>
+          ${gaps.map(({ w, i }) => `
+            <div class="ge-gap">
+              <div class="ge-gap-hint">Sakriveno: <b>${esc(w.letters.join(""))}</b> · ${w.shown.size ? `vidi se ${w.shown.size} ${plural(w.shown.size, "slovo", "slova", "slova")} (plavo)` : "sva slova sakrivena"}</div>
+              <div class="ge-letters" role="group" aria-label="Slova reči ${esc(w.letters.join(""))}">
+                ${w.letters.map((ch, c) => ch === " "
+                  ? `<span class="ge-space"></span>`
+                  : `<button type="button" class="ge-letter ${w.shown.has(c) ? "on" : ""}" data-act="gapLetter" data-k="${k}" data-v="${v}" data-w="${i}" data-c="${c}" aria-pressed="${w.shown.has(c)}" title="${w.shown.has(c) ? "Sakrij slovo" : "Prikaži slovo"}">${esc(ch)}</button>`).join("")}
+              </div>
+              <div class="ge-tools">
+                <button type="button" class="link-btn" data-act="gapFirst" data-k="${k}" data-v="${v}" data-w="${i}">Prvo slovo</button>
+                <button type="button" class="link-btn" data-act="gapLast" data-k="${k}" data-v="${v}" data-w="${i}">Poslednje slovo</button>
+                ${w.shown.size ? `<button type="button" class="link-btn" data-act="gapHideAll" data-k="${k}" data-v="${v}" data-w="${i}">Sakrij sva</button>` : ""}
+              </div>
+            </div>`).join("")}
+          <div class="ge-preview"><small>Rešenje u vežbi</small><span>${esc(maskPreview(words))}</span></div>
+        </div>`;
+      }).join("")}
+      <div class="ge-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-act="gapAuto" data-k="${k}">${icon("sparkles")}<span>Predloži</span></button>
+        ${x.parts[0].includes("@") ? `<button type="button" class="btn btn-ghost btn-sm" data-act="gapClear" data-k="${k}">${icon("x")}<span>Bez praznina</span></button>` : ""}
+        <button type="button" class="btn btn-primary btn-sm" data-act="gapOpen" data-k="${k}">${icon("check")}<span>Gotovo</span></button>
+      </div>
+    </div>`;
+}
+
+/** Izmeni jednu reč u jednoj jezičkoj verziji rečenice. */
+function editGap(el, fn) {
+  const x = genResult.rows.rows[+el.dataset.k];
+  const variants = x.parts[0].split("|");
+  const v = +el.dataset.v;
+  const words = parseGaps(variants[v]);
+  fn(words[+el.dataset.w], words);
+  variants[v] = serializeGaps(words);
+  x.parts[0] = variants.join("|");
+  rerenderGenPreview();
+}
+function rerenderGenPreview() {
+  const y = window.scrollY; renderGenPreview(); window.scrollTo(0, y);
+}
+actions.gapOpen = el => {
+  const k = +el.dataset.k;
+  genGapOpen = genGapOpen === k ? -1 : k;
+  rerenderGenPreview();
+};
+actions.gapWord = el => editGap(el, w => { w.gap = !w.gap; w.shown = new Set(); });
+actions.gapLetter = el => editGap(el, w => {
+  const c = +el.dataset.c;
+  if (w.shown.has(c)) w.shown.delete(c); else w.shown.add(c);
+  if (w.letters.every((ch, i) => ch === " " || w.shown.has(i))) toast("Sva slova se vide – reč više nije praznina za pogađanje.");
+});
+const firstLetter = w => w.letters.findIndex(ch => /[\p{L}\p{N}]/u.test(ch));
+const lastLetter = w => w.letters.length - 1 - [...w.letters].reverse().findIndex(ch => /[\p{L}\p{N}]/u.test(ch));
+actions.gapFirst = el => editGap(el, w => { const c = firstLetter(w); if (w.shown.has(c)) w.shown.delete(c); else w.shown.add(c); });
+actions.gapLast = el => editGap(el, w => { const c = lastLetter(w); if (w.shown.has(c)) w.shown.delete(c); else w.shown.add(c); });
+actions.gapHideAll = el => editGap(el, w => { w.shown = new Set(); });
+actions.gapClear = el => {
+  const x = genResult.rows.rows[+el.dataset.k];
+  x.parts[0] = x.parts[0].split("|").map(s => serializeGaps(parseGaps(s).map(w => ({ ...w, gap: false })))).join("|");
+  rerenderGenPreview();
+};
+actions.gapAuto = el => {
+  const x = genResult.rows.rows[+el.dataset.k];
+  const langs = genResult.rows.langs;
+  x.parts[0] = x.parts[0].split("|").map((s, v) => {
+    const plain = serializeGaps(parseGaps(s).map(w => ({ ...w, gap: false })));
+    return addGap(plain, langCode(langs[v] || langs[0] || "").slice(0, 2));
+  }).join("|");
+  rerenderGenPreview();
+};
 function genRowsContent(g) {
   return `${g.header}\n${g.rows.filter(x => x.on).map(x => x.prefix + x.parts.join("#")).join("\n")}\n`;
 }
@@ -747,7 +838,9 @@ function renderGenPreview() {
                 const on = (x.parts[2 + j] || "Y").toUpperCase() === "Y";
                 return `<button class="flag-chip ${on ? "on" : ""}" data-act="genFlag" data-k="${k}" data-j="${j}" aria-pressed="${on}">${esc(f.label)}</button>`;
               }).join("")}
-            </div>` : ""}
+              <button class="flag-chip gap-open ${genGapOpen === k ? "on" : ""}" data-act="gapOpen" data-k="${k}" aria-expanded="${genGapOpen === k}">${icon("edit")}<span>Praznine${x.parts[0].includes("@") ? ` (${(x.parts[0].split("|")[0].match(/@[^@]*@/g) || []).length})` : ""}</span></button>
+            </div>
+            ${genGapOpen === k ? gapEditor(x, k, g.langs) : ""}` : ""}
           </li>`;
         }).join("")}
       </ol>
