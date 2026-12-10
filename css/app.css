@@ -418,7 +418,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); height: 32px; }
 .tag.bad { background: var(--warn-soft); color: var(--warn); }
 
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
-@media (min-width: 640px) { .stats { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 640px) { .stats { grid-template-columns: repeat(3, 1fr); } }
 .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: grid; box-shadow: var(--shadow); }
 .stat b { font-size: 1.6rem; }
 .stat span { color: var(--muted); font-size: .85rem; }
@@ -489,3 +489,22 @@ body[data-view="player"] #toast { bottom: calc(96px + env(safe-area-inset-bottom
   .preview-list li { grid-template-columns: 1fr; }
   .preview-list .badges { flex-direction: row; grid-row: auto; margin-bottom: 4px; }
 }
+
+/* ================= Ponavljanje grešaka ================= */
+.review-card {
+  display: grid; gap: 12px; margin-bottom: 16px; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.review-card.due { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+.rc-head { display: flex; gap: 12px; align-items: flex-start; }
+.rc-head > div { display: grid; gap: 2px; min-width: 0; }
+.rc-head small { color: var(--muted); font-size: .85rem; line-height: 1.4; }
+.rc-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-2); color: var(--muted); }
+.review-card.due .rc-icon { background: var(--primary); color: #fff; }
+.rc-icon svg { width: 20px; height: 20px; }
+.rc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rc-actions .btn { flex: 1 1 auto; }
+@media (min-width: 640px) { .rc-actions .btn { flex: 0 0 auto; } }
+.review-notice { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 16px; line-height: 1.5;
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
+.review-notice > svg { flex: none; width: 18px; height: 18px; margin-top: 3px; color: var(--primary); }

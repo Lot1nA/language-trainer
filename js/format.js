@@ -126,6 +126,7 @@ export function parseLesson(content) {
 
     items.push({
       kind,
+      line: text, // originalni red – za ponavljanje grešaka
       display: parts[0],
       text: stripMarkers(parts[0]),
       mask: answerMask(parts[0]),

@@ -5,6 +5,7 @@ import * as store from "./store.js";
 import { BUILTIN } from "./builtin.js";
 import { generateLesson, availableCount } from "./generator.js";
 import { GEN_LANGS, TOPICS, LEVELS } from "./bank.js";
+import * as review from "./review.js";
 
 // ====================================================================
 // Pomoćne funkcije
@@ -268,9 +269,11 @@ function renderLessons() {
   const mine = visible.filter(l => !l.builtin);
   const builtin = visible.filter(l => l.builtin);
   const resume = session && !session.finished ? session : null;
+  const rv = review.reviewStats();
 
   view.innerHTML = `
     <div class="page">
+      ${reviewCard(rv)}
       ${resume ? `
         <button class="resume-card" data-act="resume">
           <span>${icon("play")}</span>
@@ -315,6 +318,39 @@ function renderLessons() {
 
 actions.langFilter = el => { langFilter = el.dataset.lang; renderLessons(); };
 actions.resume = () => go("#/vezba");
+
+function reviewCard(rv) {
+  if (rv.due) {
+    return `
+      <section class="review-card due">
+        <div class="rc-head">
+          <span class="rc-icon">${icon("refresh")}</span>
+          <div><b>Za ponavljanje danas: ${rv.due} ${plural(rv.due, "rečenica", "rečenice", "rečenica")}</b>
+          <small>Rečenice u kojima si grešio. Svaka tačna vraća se sve ređe, dok je ne savladaš.</small></div>
+        </div>
+        <div class="rc-actions">
+          ${rv.byLang.map(l => `<button class="btn btn-primary" data-act="startReview" data-lang="${esc(l.source)}">${icon("play")}<span>${esc(l.source)} · ${Math.min(l.count, review.SESSION_LIMIT)}</span></button>`).join("")}
+        </div>
+      </section>`;
+  }
+  if (rv.total) {
+    return `
+      <section class="review-card">
+        <div class="rc-head">
+          <span class="rc-icon">${icon("check")}</span>
+          <div><b>Ponavljanje je završeno za danas</b>
+          <small>Sledeće: ${review.whenLabel(rv.nextDue)} (${rv.nextCount} ${plural(rv.nextCount, "rečenica", "rečenice", "rečenica")}) · u ponavljanju ukupno ${rv.total}${rv.mastered ? ` · savladano ${rv.mastered}` : ""}</small></div>
+        </div>
+      </section>`;
+  }
+  return "";
+}
+
+actions.startReview = el => {
+  const lesson = review.buildReviewLesson(el.dataset.lang);
+  if (!lesson) return toast("Nema rečenica za ponavljanje.");
+  startSession({ title: lesson.title, content: lesson.content, isReview: true });
+};
 actions.newLesson = () => { editorDraft = null; go("#/uredi/novo"); };
 actions.import = () => $("#fileInput").click();
 
@@ -775,12 +811,12 @@ function newItemState() {
   };
 }
 
-function startSession({ title, content, lessonId = null, gen = null }) {
+function startSession({ title, content, lessonId = null, gen = null, isReview = false }) {
   const parsed = parseLesson(content);
   if (parsed.errors.length) return errorsDialog("Lekcija ima greške", parsed.errors);
   const items = parsed.meta.random ? shuffle(parsed.items) : parsed.items;
   session = {
-    title, content, lessonId, gen, meta: parsed.meta, items,
+    title, content, lessonId, gen, isReview, meta: parsed.meta, items,
     st: items.map(newItemState), index: 0,
     started: Date.now(), finished: false, saved: false,
   };
@@ -1213,6 +1249,10 @@ function finishSession() {
       skipped: st.filter(s => s.speechSkipped).length,
       seconds: Math.round((Date.now() - session.started) / 1000),
     });
+    session.reviewSummary = review.recordSession(session.meta, session.items.map((item, i) => ({
+      item,
+      outcome: hasErrors(i) ? "miss" : isSolved(i) ? "clean" : "skip",
+    })));
   }
   go("#/rezultat");
 }
@@ -1241,6 +1281,8 @@ function renderResults() {
           <p>${clean} od ${total} ${plural(total, "rečenice", "rečenice", "rečenica")} bez greške · ${fmtDuration(sec)}</p>
         </div>
       </section>
+
+      ${reviewNotice(session.reviewSummary)}
 
       <div class="btn-row">
         ${withErrors.length ? `<button class="btn btn-primary" data-act="retryErrors">${icon("refresh")}<span>Ponovi promašene (${withErrors.length})</span></button>` : ""}
@@ -1272,6 +1314,17 @@ function renderResults() {
     </div>`;
 }
 
+function reviewNotice(sum) {
+  if (!sum) return "";
+  const parts = [];
+  if (sum.added) parts.push(`<b>${sum.added}</b> ${plural(sum.added, "nova rečenica dodata je", "nove rečenice dodate su", "novih rečenica dodato je")} u ponavljanje – vraćaju se sutra`);
+  if (sum.again) parts.push(`<b>${sum.again}</b> ${plural(sum.again, "rečenica se vraća", "rečenice se vraćaju", "rečenica se vraća")} na početak ponavljanja`);
+  if (sum.promoted) parts.push(`<b>${sum.promoted}</b> ${plural(sum.promoted, "rečenica ide", "rečenice idu", "rečenica ide")} korak dalje – sledeći put kasnije`);
+  if (sum.mastered) parts.push(`<b>${sum.mastered}</b> ${plural(sum.mastered, "rečenica je savladana", "rečenice su savladane", "rečenica je savladano")} 🎉`);
+  if (!parts.length) return "";
+  return `<div class="notice review-notice">${icon("refresh")}<div>${parts.join("<br>")}</div></div>`;
+}
+
 actions.sayResult = el => {
   const it = session.items[+el.dataset.i];
   playSentence(it.text, session.meta.code, { rate: settings.rate, voiceName: settings.voices?.[session.meta.code.slice(0, 2)] });
@@ -1286,6 +1339,7 @@ actions.retryErrors = () => {
     st: keep.map(newItemState),
     index: 0, started: Date.now(), finished: false, saved: false,
     title: `${old.title} – greške`,
+    reviewSummary: null,
   };
   go("#/vezba");
 };
@@ -1314,6 +1368,7 @@ function renderHistory() {
   const totalSentences = h.reduce((a, r) => a + (r.total || 0), 0);
   const totalClean = h.reduce((a, r) => a + (r.clean || 0), 0);
   const acc = totalSentences ? Math.round((totalClean / totalSentences) * 100) : 0;
+  const rv = review.reviewStats();
   const fmt = iso => new Date(iso).toLocaleString("sr-Latn-RS", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
   view.innerHTML = `
@@ -1324,6 +1379,8 @@ function renderHistory() {
         <div class="stat"><b>${totalSentences}</b><span>uvežbanih rečenica</span></div>
         <div class="stat"><b>${acc}%</b><span>bez greške</span></div>
         <div class="stat"><b>${streak(h)}</b><span>${plural(streak(h), "dan", "dana", "dana")} zaredom</span></div>
+        <div class="stat"><b>${rv.total}</b><span>u ponavljanju${rv.due ? ` (${rv.due} danas)` : ""}</span></div>
+        <div class="stat"><b>${rv.mastered}</b><span>savladanih rečenica</span></div>
       </div>
       ${h.length ? `
         <section class="panel">

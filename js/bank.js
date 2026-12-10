@@ -2,6 +2,9 @@
 // Svaki red: [tema, srpski, engleski, nemački, italijanski, francuski, španski, nivo]
 // Tekst ne sme da sadrži znakove #, @ ili $ (rezervisani su za format lekcije).
 
+import { NEW_TOPICS, TOPIC_SENTENCES } from "./bank-topics.js";
+import { MORE_SENTENCES, MORE_QA } from "./bank-more.js";
+
 export const GEN_LANGS = [
   { key: "en", name: "Engleski", col: 2 },
   { key: "de", name: "Nemački", col: 3 },
@@ -24,9 +27,10 @@ export const TOPICS = {
   kupovina: "Kupovina",
   svakodnevica: "Svakodnevni život",
   posao: "Posao i škola",
+  ...NEW_TOPICS,
 };
 
-export const SENTENCES = [
+const BASE_SENTENCES = [
   // ---------- Pozdravi i upoznavanje ----------
   ["pozdravi", "Dobro jutro, kako ste?", "Good morning, how are you?", "Guten Morgen, wie geht es Ihnen?", "Buongiorno, come sta?", "Bonjour, comment allez-vous?", "Buenos días, ¿cómo está?", "A1"],
   ["pozdravi", "Zovem se Ana.", "My name is Ana.", "Ich heiße Ana.", "Mi chiamo Ana.", "Je m'appelle Ana.", "Me llamo Ana.", "A1"],
@@ -165,7 +169,7 @@ export const SENTENCES = [
 
 // Pitanja sa ponuđenim odgovorima.
 // [tema, srpsko pitanje, en pitanje, en odgovor, de p, de o, it p, it o, fr p, fr o, es p, es o, nivo]
-export const QA = [
+const BASE_QA = [
   ["pozdravi", "Odakle si?", "Where are you from?", "I am from Serbia.", "Woher kommst du?", "Ich komme aus Serbien.", "Di dove sei?", "Vengo dalla Serbia.", "D'où viens-tu?", "Je viens de Serbie.", "¿De dónde eres?", "Soy de Serbia.", "A1"],
   ["pozdravi", "Kako se zoveš?", "What's your name?", "My name is Marko.", "Wie heißt du?", "Ich heiße Marko.", "Come ti chiami?", "Mi chiamo Marko.", "Comment tu t'appelles?", "Je m'appelle Marko.", "¿Cómo te llamas?", "Me llamo Marko.", "A1"],
   ["pozdravi", "Koliko imaš godina?", "How old are you?", "I am twenty years old.", "Wie alt bist du?", "Ich bin zwanzig Jahre alt.", "Quanti anni hai?", "Ho vent'anni.", "Quel âge as-tu?", "J'ai vingt ans.", "¿Cuántos años tienes?", "Tengo veinte años.", "A1"],
@@ -191,6 +195,9 @@ export const QA = [
   ["hrana", "Da li bi mogao da postaneš vegetarijanac?", "Could you become a vegetarian?", "I could, but I would miss fish the most.", "Könntest du Vegetarier werden?", "Das könnte ich, aber am meisten würde mir Fisch fehlen.", "Potresti diventare vegetariano?", "Potrei, ma mi mancherebbe soprattutto il pesce.", "Pourrais-tu devenir végétarien?", "Je pourrais, mais c'est le poisson qui me manquerait le plus.", "¿Podrías hacerte vegetariano?", "Podría, pero lo que más echaría de menos es el pescado.", "B2"],
   ["pozdravi", "Kako biste opisali sebe u tri reči?", "How would you describe yourself in three words?", "Curious, patient and reliable.", "Wie würden Sie sich in drei Worten beschreiben?", "Neugierig, geduldig und zuverlässig.", "Come si descriverebbe in tre parole?", "Curioso, paziente e affidabile.", "Comment vous décririez-vous en trois mots?", "Curieux, patient et fiable.", "¿Cómo se describiría en tres palabras?", "Curioso, paciente y fiable.", "B2"],
 ];
+
+export const SENTENCES = [...BASE_SENTENCES, ...TOPIC_SENTENCES, ...MORE_SENTENCES];
+export const QA = [...BASE_QA, ...MORE_QA];
 
 // Reči koje se ne biraju za prazninu (prečeste ili gramatičke).
 export const STOPWORDS = {

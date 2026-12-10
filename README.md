@@ -7,7 +7,8 @@ Ova verzija zamenjuje staru desktop aplikaciju (Flask + PyWebView iz foldera `La
 ## Šta ume
 
 - **Vežba po rečenicama**: slušanje (izgovor uređaja, brzina od 0.6× do 1.2×), izgovaranje (prepoznavanje govora), kucanje sa prikazom grešaka po rečima i slovima, ponuđeni odgovori, pomoć „Rešenje“ i „Prevod“.
-- **Generator lekcija**: 5 jezika (engleski, nemački, italijanski, francuski, španski), 4 nivoa težine (A1, A2, B1, B2), 6 tema. Po jeziku ima 120 rečenica i 22 pitanja, sve sa prevodom na srpski. Svaki put pravi drugačiju vežbu: druge praznine, ponuđene odgovore i redosled. Na B1 i B2 duže rečenice dobijaju po dve praznine, a pogrešni ponuđeni odgovori biraju se sa istog nivoa.
+- **Generator lekcija**: 5 jezika (engleski, nemački, italijanski, francuski, španski), 4 nivoa težine (A1, A2, B1, B2), 11 tema. Po jeziku ima 308 rečenica i 41 pitanje, sve sa prevodom na srpski. Svaki put pravi drugačiju vežbu: druge praznine, ponuđene odgovore i redosled. Na B1 i B2 duže rečenice dobijaju po dve praznine, a pogrešni ponuđeni odgovori biraju se sa istog nivoa.
+- **Ponavljanje grešaka**: rečenica u kojoj pogrešiš vraća se sutra, a svaka tačna sve ređe (posle 1, 3, 7, 16 i 35 dana), dok je ne savladaš. Na početnoj se vidi koliko je rečenica na redu danas.
 - **Moje lekcije**: pravljenje, izmena, uvoz i izvoz `.txt` fajlova i **deljenje lekcije linkom**, jer je cela lekcija upisana u sam link.
 - **Rezultat i istorija**: procenat rešenih bez greške, ponavljanje samo pogrešnih rečenica, broj dana vežbanja zaredom.
 - Tamna i svetla tema i prečice na tastaturi (Enter, Alt+1…4, Alt+←/→).
@@ -54,10 +55,11 @@ js/format.js          ← čitanje formata lekcije
 js/check.js           ← provera kucanja i govora, prikaz grešaka
 js/audio.js           ← izgovor, pištanje, prepoznavanje govora
 js/generator.js       ← generisanje lekcija
+js/review.js          ← ponavljanje grešaka
 js/bank.js            ← banka rečenica (ovde se dodaju nove rečenice i teme)
 js/builtin.js         ← ugrađene lekcije
 js/store.js           ← čuvanje u browseru
 sw.js, manifest.webmanifest, icons/  ← rad bez interneta i instalacija
 ```
 
-Nove rečenice za generator se dodaju u `js/bank.js`, u nizu `SENTENCES`: tema, srpski, prevodi na en, de, it, fr i es, pa nivo (`"A1"`…`"B2"`). Za novi nivo (npr. C1) dovoljno je dodati ga u `LEVELS` i napisati rečenice sa tom oznakom.
+Nove rečenice za generator se dodaju u `js/bank-topics.js` (nove teme) ili `js/bank-more.js`: tema, srpski, prevodi na en, de, it, fr i es, pa nivo (`"A1"`…`"B2"`). Za novi nivo (npr. C1) dovoljno je dodati ga u `LEVELS` i napisati rečenice sa tom oznakom.
