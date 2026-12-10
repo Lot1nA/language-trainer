@@ -4,7 +4,7 @@ import { addGap } from "./generator.js";
 import { langCode, shuffle } from "./format.js";
 
 // Adresa posrednika (Cloudflare Worker). Prazno = AI isključen u aplikaciji.
-const DEFAULT_ENDPOINT = "";
+const DEFAULT_ENDPOINT = "https://language-trainer-ai.lukalotina.workers.dev/";
 // Za probu pre objavljivanja: localStorage.setItem("lt.aiEndpoint", "https://…workers.dev")
 const AI_ENDPOINT = (() => { try { return localStorage.getItem("lt.aiEndpoint") || DEFAULT_ENDPOINT; } catch { return DEFAULT_ENDPOINT; } })();
 
@@ -43,7 +43,9 @@ export function buildAiLesson(data, opts) {
   const advanced = ["B2", "C1", "C2"].includes(opts.level);
 
   (data.sentences || []).forEach((s, idx) => {
-    const wrong = (s.wrong_translations || []).filter(w => w && w !== s.translation).slice(0, 2);
+    // Ponuđeni pogrešni prevodi moraju biti prave rečenice, inače je tačan odgovor očigledan.
+    const minLen = s.translation.length * 0.4;
+    const wrong = (s.wrong_translations || []).filter(w => w && w !== s.translation && w.length >= minLen && w.includes(" ")).slice(0, 2);
     const asChoice = opts.choice && wrong.length > 0 && (opts.gaps ? idx % 3 === 2 : idx % 2 === 1);
     let text = s.text;
     if (asChoice) {

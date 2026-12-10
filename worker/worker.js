@@ -6,10 +6,11 @@
 //
 // Podešavanja (Settings → Variables and Secrets):
 //   GEMINI_API_KEY  (Secret, obavezno)  – ključ sa https://aistudio.google.com/api-keys
-//   GEMINI_MODEL    (Text, opciono)     – podrazumevano gemini-3.5-flash-lite
+//   GEMINI_MODEL    (Text, opciono)     – podrazumevano gemini-3.5-flash-lite (rezervni: gemini-3.6-flash)
 //   ALLOWED_ORIGINS (Text, opciono)     – sajtovi koji smeju da zovu Worker, odvojeni zarezom
 
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_MODEL = "gemini-3.6-flash";
 const DEFAULT_ORIGINS = "https://lot1na.github.io,http://localhost:8765,http://127.0.0.1:8765";
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -102,18 +103,18 @@ Topic: ${topic || "everyday life (mixed situations)"}.
 
 Return JSON only, matching the schema:
 - "sentences": exactly ${sentences} natural, varied ${language} sentences about the topic, at the stated level. No numbering, no names of real people.
-  - "translation": accurate, natural Serbian translation in Latin script (latinica), not word-for-word.
+  - "translation": accurate, natural Serbian translation in Latin script (latinica) WITH all Serbian diacritics (č, ć, š, ž, đ – e.g. "Već", "preporučio", "Želeo"), not word-for-word.
   - "gap_word": one meaningful word copied exactly as it appears in "text" (a noun, verb or adjective worth practising; not an article, pronoun or name).
-  - "wrong_translations": 2 plausible but clearly wrong Serbian translations (same length and style, different meaning).
+  - "wrong_translations": 2 complete Serbian SENTENCES (with diacritics) of similar length and style that are plausible but clearly mean something different. Never single words.
 - "questions": exactly ${questions} short ${language} questions a person might ask about the topic.
-  - "question_translation": Serbian translation (latinica).
+  - "question_translation": Serbian translation (latinica, with č ć š ž đ).
   - "answer": a natural short ${language} answer.
   - "wrong_answers": 2 ${language} answers that are grammatical but do not fit the question.
+Write ${language} with its correct spelling and all special letters (e.g. ä ö ü ß, é è à ç, ñ), never ASCII substitutes.
 Do not use the characters #, @ or $ anywhere.`;
 }
 
-async function callGemini(env, prompt, withSchema) {
-  const model = env.GEMINI_MODEL || DEFAULT_MODEL;
+async function callGemini(env, prompt, withSchema, model) {
   const generationConfig = { responseMimeType: "application/json", temperature: 0.9 };
   if (withSchema) generationConfig.responseSchema = SCHEMA;
   const res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
@@ -178,16 +179,26 @@ export default {
     const topic = clean(input.topic, 100);
 
     const prompt = buildPrompt({ language, level, topic, sentences, questions });
-    let { status, body } = await callGemini(env, prompt, true);
-    // Ako model ne prihvati šemu, probaj samo sa JSON režimom (prompt i dalje opisuje oblik).
-    if (status === 400) ({ status, body } = await callGemini(env, prompt, false));
+    // Preopterećen ili potrošen model: kratko sačekaj, pa probaj rezervni model.
+    const main = env.GEMINI_MODEL || DEFAULT_MODEL;
+    const models = [main, main, FALLBACK_MODEL];
+    let status = 0, body = {}, used = main;
+    for (let i = 0; i < models.length; i++) {
+      used = models[i];
+      ({ status, body } = await callGemini(env, prompt, true, used));
+      // Ako model ne prihvati šemu, probaj samo sa JSON režimom (prompt i dalje opisuje oblik).
+      if (status === 400) ({ status, body } = await callGemini(env, prompt, false, used));
+      if (![429, 500, 503].includes(status)) break;
+      if (i === 0) await new Promise(r => setTimeout(r, 1500));
+    }
 
     if (status === 429) return json({ error: "Besplatna AI kvota je trenutno potrošena. Probaj kasnije ili koristi banku rečenica." }, 429, headers);
+    if (status === 503 || status === 500) return json({ error: "AI je trenutno preopterećen – probaj ponovo za minut ili koristi banku rečenica." }, 503, headers);
     if (status !== 200) return json({ error: `AI servis je vratio grešku (${status}).`, detail: clean(body?.error?.message, 200) }, 502, headers);
 
     const data = extract(body);
     const result = sanitize(data, sentences, questions);
     if (result.sentences.length < Math.min(3, sentences)) return json({ error: "AI nije vratio ispravne rečenice – probaj ponovo." }, 502, headers);
-    return json({ ...result, model: env.GEMINI_MODEL || DEFAULT_MODEL }, 200, headers);
+    return json({ ...result, model: used }, 200, headers);
   },
 };
