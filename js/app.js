@@ -1,0 +1,1382 @@
+import { parseLesson, splitLesson, joinLesson, lessonInfo, langShort, LANGS, shuffle, normalizeText } from "./format.js";
+import { checkTyping, checkSpeech, esc } from "./check.js";
+import { playSentence, stopAudio, listen, stopListening, sttSupported, ttsSupported, voicesFor, unlockAudio } from "./audio.js";
+import * as store from "./store.js";
+import { BUILTIN } from "./builtin.js";
+import { generateLesson, availableCount } from "./generator.js";
+import { GEN_LANGS, TOPICS, LEVELS } from "./bank.js";
+
+// ====================================================================
+// Pomoćne funkcije
+// ====================================================================
+const $ = (s, r = document) => r.querySelector(s);
+const view = $("#view");
+let settings = store.getSettings();
+
+const ICONS = {
+  volume: '<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  lang: '<path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/>',
+  left: '<path d="M15 18l-6-6 6-6"/>',
+  right: '<path d="M9 18l6-6-6-6"/>',
+  back: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  more: '<circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/><circle cx="5" cy="12" r="1.2"/>',
+  trash: '<path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+  sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  refresh: '<path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  skip: '<path d="M5 4l10 8-10 8zM19 5v14"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+};
+const icon = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+let toastTimer;
+function toast(msg, kind = "") {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.className = `show ${kind}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.className = ""), 2800);
+}
+
+function go(hash, replace = false) {
+  if (location.hash === hash) return route();
+  if (replace) { history.replaceState(null, "", hash); route(); }
+  else location.hash = hash;
+}
+
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+  return many;
+}
+const sentencesLabel = n => `${n} ${plural(n, "rečenica", "rečenice", "rečenica")}`;
+
+function applyTheme() {
+  if (settings.theme === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = settings.theme;
+}
+applyTheme();
+
+function updateSettings(patch) {
+  settings = { ...settings, ...patch };
+  store.saveSettings(settings);
+  applyTheme();
+}
+
+// ---------- Dijalozi ----------
+// Ne oslanjamo se na "close" događaj (neki browseri ga ne šalju pouzdano) –
+// svaki dijalog ima svoj callback koji se poziva tačno jednom.
+const dlg = $("#dlg");
+let dlgCallback = null;
+function openDialog(html, onDone) {
+  if (dlg.open) closeDialog(null);
+  dlg.innerHTML = html;
+  dlgCallback = onDone || null;
+  dlg.onclick = e => {
+    if (e.target === dlg) return closeDialog(null); // klik na pozadinu
+    const btn = e.target.closest("[data-dlg]");
+    if (btn) { e.preventDefault(); closeDialog(btn.dataset.dlg || null); }
+  };
+  dlg.oncancel = e => { e.preventDefault(); closeDialog(null); }; // taster Esc
+  dlg.onsubmit = e => e.preventDefault();
+  dlg.showModal();
+}
+function closeDialog(value) {
+  const cb = dlgCallback;
+  dlgCallback = null;
+  if (dlg.open) dlg.close();
+  cb?.(value);
+}
+
+function confirmDialog({ title, text, ok = "U redu", danger = false }) {
+  return new Promise(resolve => {
+    openDialog(`
+      <div class="dlg-body">
+        <h2 id="dlgTitle">${esc(title)}</h2>
+        ${text ? `<p class="muted">${esc(text)}</p>` : ""}
+        <div class="dlg-actions">
+          <button type="button" class="btn btn-ghost" data-dlg="cancel">Otkaži</button>
+          <button type="button" class="btn ${danger ? "btn-danger" : "btn-primary"}" data-dlg="ok">${esc(ok)}</button>
+        </div>
+      </div>`, v => resolve(v === "ok"));
+  });
+}
+
+function actionSheet(title, actions) {
+  return new Promise(resolve => {
+    openDialog(`
+      <div class="dlg-body sheet">
+        <h2 id="dlgTitle">${esc(title)}</h2>
+        <div class="sheet-list">
+          ${actions.map(a => `<button type="button" class="sheet-item ${a.danger ? "danger" : ""}" data-dlg="${a.act}">${icon(a.icon)}<span>${esc(a.label)}</span></button>`).join("")}
+        </div>
+        <button type="button" class="btn btn-ghost btn-block" data-dlg="">Zatvori</button>
+      </div>`, v => resolve(v));
+  });
+}
+
+function errorsDialog(title, errors) {
+  openDialog(`
+    <div class="dlg-body">
+      <h2 id="dlgTitle">${esc(title)}</h2>
+      <ul class="error-list">${errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>
+      <div class="dlg-actions"><button type="button" class="btn btn-primary" data-dlg="ok">U redu</button></div>
+    </div>`);
+}
+
+// ====================================================================
+// Lekcije – izvor podataka
+// ====================================================================
+function allLessons() {
+  return [
+    ...store.getLessons().map(l => ({ ...l, builtin: false })),
+    ...BUILTIN.map(l => ({ ...l, builtin: true })),
+  ];
+}
+function findLesson(id) { return allLessons().find(l => l.id === id) || null; }
+
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const fileSafe = s => s.replace(/[\\/:*?"<>|]+/g, "_").trim() || "lekcija";
+
+// ---------- Deljenje lekcije linkom ----------
+function b64url(bytes) {
+  let s = "";
+  bytes.forEach(b => (s += String.fromCharCode(b)));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64url(str) {
+  const s = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function streamBytes(bytes, transform) {
+  const stream = new Blob([bytes]).stream().pipeThrough(transform);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function encodeShare(name, content) {
+  const raw = new TextEncoder().encode(JSON.stringify({ n: name, c: content }));
+  if ("CompressionStream" in window) {
+    try { return "z" + b64url(await streamBytes(raw, new CompressionStream("deflate-raw"))); } catch {}
+  }
+  return "p" + b64url(raw);
+}
+async function decodeShare(code) {
+  const bytes = unb64url(code.slice(1));
+  const raw = code[0] === "z" ? await streamBytes(bytes, new DecompressionStream("deflate-raw")) : bytes;
+  const obj = JSON.parse(new TextDecoder().decode(raw));
+  return { name: String(obj.n || "Podeljena lekcija"), content: String(obj.c || "") };
+}
+
+async function shareLesson(lesson) {
+  const code = await encodeShare(lesson.name, lesson.content);
+  const url = `${location.origin}${location.pathname}#/l/${code}`;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: lesson.name, text: `Vežbaj lekciju „${lesson.name}“`, url }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); toast("Link je kopiran – pošalji ga nekome!", "ok"); }
+  catch { prompt("Kopiraj link:", url); }
+}
+
+// ====================================================================
+// Ruter
+// ====================================================================
+const routes = [
+  [/^#?\/?$/, "lessons", renderLessons],
+  [/^#\/generator$/, "generator", renderGenerator],
+  [/^#\/istorija$/, "history", renderHistory],
+  [/^#\/uredi\/(.+)$/, "editor", renderEditor],
+  [/^#\/vezba$/, "player", renderPlayer],
+  [/^#\/rezultat$/, "results", renderResults],
+  [/^#\/l\/(.+)$/, "shared", renderShared],
+];
+
+function route() {
+  stopAudio();
+  stopListening();
+  if (dlg.open) closeDialog(null);
+  const hash = location.hash || "#/";
+  const match = routes.find(([re]) => re.test(hash)) || routes[0];
+  const [re, name, fn] = match;
+  document.body.dataset.view = name;
+  document.querySelectorAll("[data-nav]").forEach(a => {
+    const active = a.dataset.nav === name;
+    a.classList.toggle("active", active);
+    if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  window.scrollTo(0, 0);
+  fn(...(hash.match(re) || []).slice(1));
+}
+window.addEventListener("hashchange", route);
+
+// Centralno rukovanje klikovima preko data-act atributa.
+const actions = {};
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el || el.disabled || dlg.contains(el)) return;
+  const fn = actions[el.dataset.act];
+  if (fn) { e.preventDefault(); fn(el, e); }
+});
+
+// ====================================================================
+// Ekran: Lekcije
+// ====================================================================
+let langFilter = "all";
+
+function lessonCard(l) {
+  const info = lessonInfo(l.content);
+  return `
+    <article class="lesson-card">
+      <div class="lc-lang" aria-hidden="true">${esc(langShort(info.source))}</div>
+      <div class="lc-body">
+        <h3 class="lc-title">${esc(l.name)}</h3>
+        <p class="lc-meta">${esc(info.source)} → ${esc(info.target)} · ${sentencesLabel(info.count)}</p>
+      </div>
+      <div class="lc-actions">
+        <button class="btn btn-primary btn-sm" data-act="start" data-id="${esc(l.id)}">${icon("play")}<span>Vežbaj</span></button>
+        <button class="icon-btn" data-act="lessonMenu" data-id="${esc(l.id)}" aria-label="Još opcija za ${esc(l.name)}">${icon("more")}</button>
+      </div>
+    </article>`;
+}
+
+function renderLessons() {
+  const lessons = allLessons();
+  const langs = [...new Set(lessons.map(l => lessonInfo(l.content).source))];
+  if (langFilter !== "all" && !langs.includes(langFilter)) langFilter = "all";
+  const visible = lessons.filter(l => langFilter === "all" || lessonInfo(l.content).source === langFilter);
+  const mine = visible.filter(l => !l.builtin);
+  const builtin = visible.filter(l => l.builtin);
+  const resume = session && !session.finished ? session : null;
+
+  view.innerHTML = `
+    <div class="page">
+      ${resume ? `
+        <button class="resume-card" data-act="resume">
+          <span>${icon("play")}</span>
+          <span><b>Nastavi vežbu</b><small>${esc(resume.title)} · ${solvedCount()} / ${resume.items.length}</small></span>
+          ${icon("right")}
+        </button>` : ""}
+
+      <section class="hero">
+        <div>
+          <h1>Uči jezik slušanjem, govorom i pisanjem</h1>
+          <p class="muted">Poslušaj rečenicu, izgovori je i ukucaj. Nemaš lekciju? Generiši je za par sekundi.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#/generator">${icon("sparkles")}<span>Generiši lekciju</span></a>
+          <button class="btn btn-ghost" data-act="newLesson">${icon("plus")}<span>Nova lekcija</span></button>
+          <button class="btn btn-ghost" data-act="import">${icon("upload")}<span>Uvezi .txt</span></button>
+        </div>
+      </section>
+
+      ${langs.length > 1 ? `
+        <div class="chips" role="group" aria-label="Filter po jeziku">
+          <button class="chip ${langFilter === "all" ? "on" : ""}" data-act="langFilter" data-lang="all">Svi jezici</button>
+          ${langs.map(lg => `<button class="chip ${langFilter === lg ? "on" : ""}" data-act="langFilter" data-lang="${esc(lg)}">${esc(lg)}</button>`).join("")}
+        </div>` : ""}
+
+      <section>
+        <h2 class="section-title">Moje lekcije</h2>
+        ${mine.length
+          ? `<div class="lesson-grid">${mine.map(lessonCard).join("")}</div>`
+          : `<div class="empty">${langFilter === "all"
+              ? "Još nemaš svojih lekcija. Generiši ih, napravi novu ili otvori link koji ti je neko poslao."
+              : "Nema tvojih lekcija za ovaj jezik."}</div>`}
+      </section>
+
+      ${builtin.length ? `
+        <section>
+          <h2 class="section-title">Ugrađene lekcije</h2>
+          <div class="lesson-grid">${builtin.map(lessonCard).join("")}</div>
+        </section>` : ""}
+    </div>`;
+}
+
+actions.langFilter = el => { langFilter = el.dataset.lang; renderLessons(); };
+actions.resume = () => go("#/vezba");
+actions.newLesson = () => { editorDraft = null; go("#/uredi/novo"); };
+actions.import = () => $("#fileInput").click();
+
+$("#fileInput").addEventListener("change", e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const content = String(reader.result).replace(/^﻿/, "");
+    const parsed = parseLesson(content);
+    if (parsed.errors.length) return errorsDialog("Fajl ima greške", parsed.errors);
+    const name = file.name.replace(/\.txt$/i, "").replace(/_/g, " ");
+    store.saveLesson({ name, content });
+    toast(`Lekcija „${name}“ je uvezena.`, "ok");
+    if (document.body.dataset.view === "lessons") renderLessons(); else go("#/");
+  };
+  reader.readAsText(file, "utf-8");
+});
+
+actions.start = el => {
+  const l = findLesson(el.dataset.id);
+  if (l) startSession({ title: l.name, content: l.content, lessonId: l.id });
+};
+
+actions.lessonMenu = async el => {
+  const l = findLesson(el.dataset.id);
+  if (!l) return;
+  const items = l.builtin
+    ? [
+        { act: "copy", label: "Kopiraj u moje i izmeni", icon: "copy" },
+        { act: "share", label: "Podeli link", icon: "share" },
+        { act: "export", label: "Preuzmi kao .txt", icon: "download" },
+      ]
+    : [
+        { act: "edit", label: "Izmeni", icon: "edit" },
+        { act: "share", label: "Podeli link", icon: "share" },
+        { act: "export", label: "Preuzmi kao .txt", icon: "download" },
+        { act: "copy", label: "Napravi kopiju", icon: "copy" },
+        { act: "delete", label: "Obriši", icon: "trash", danger: true },
+      ];
+  const act = await actionSheet(l.name, items);
+  if (act === "edit") go(`#/uredi/${encodeURIComponent(l.id)}`);
+  if (act === "share") shareLesson(l);
+  if (act === "export") downloadText(`${fileSafe(l.name)}.txt`, l.content);
+  if (act === "copy") {
+    const id = store.saveLesson({ name: `${l.name} (kopija)`, content: l.content });
+    go(`#/uredi/${encodeURIComponent(id)}`);
+  }
+  if (act === "delete") {
+    const ok = await confirmDialog({ title: "Obrisati lekciju?", text: `„${l.name}“ će biti trajno obrisana sa ovog uređaja.`, ok: "Obriši", danger: true });
+    if (ok) { store.deleteLesson(l.id); toast("Lekcija je obrisana."); renderLessons(); }
+  }
+};
+
+// ====================================================================
+// Ekran: Generator
+// ====================================================================
+let genOpts = {
+  lang: "en", topics: Object.keys(TOPICS), level: "A1", easier: false, count: 10,
+  gaps: true, choice: true, qa: true, random: true,
+  ...(settings.gen || {}),
+};
+let genResult = null;
+
+function renderGenerator() {
+  if (!LEVELS[genOpts.level]) genOpts.level = "A1";
+  genOpts.levels = selectedLevels();
+  const avail = Math.max(5, availableCount(genOpts.topics, genOpts.levels));
+  const allTopics = genOpts.topics.length === Object.keys(TOPICS).length;
+  view.innerHTML = `
+    <div class="page narrow">
+      <h1 class="page-title">${icon("sparkles")} Generiši lekciju</h1>
+      <p class="muted">Izaberi jezik i teme, a aplikacija sastavlja vežbu od proverenih rečenica sa prevodom na srpski. Svaki put dobijaš drugačiji raspored, praznine i ponuđene odgovore.</p>
+
+      <div class="panel form">
+        <fieldset>
+          <legend>Jezik koji učiš</legend>
+          <div class="chips">
+            ${GEN_LANGS.map(l => `<button type="button" class="chip ${genOpts.lang === l.key ? "on" : ""}" data-act="genLang" data-lang="${l.key}" aria-pressed="${genOpts.lang === l.key}">${esc(l.name)}</button>`).join("")}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Nivo težine</legend>
+          <div class="chips levels">
+            ${Object.entries(LEVELS).map(([k, v]) => {
+              const on = genOpts.level === k;
+              const [code, label] = v.split(" – ");
+              return `<button type="button" class="chip level ${on ? "on" : ""}" data-act="genLevel" data-level="${k}" aria-pressed="${on}"><b>${code}</b><span>${esc(label)}</span></button>`;
+            }).join("")}
+          </div>
+          <p class="hint muted">${esc(LEVEL_HINT[genOpts.level])}</p>
+          ${genOpts.level !== "A1" ? `<label class="switch"><input type="checkbox" data-gen="easier" ${genOpts.easier ? "checked" : ""}/><span></span>Ubaci i rečenice sa lakših nivoa (ponavljanje)</label>` : ""}
+        </fieldset>
+
+        <fieldset>
+          <legend>Teme</legend>
+          <div class="chips">
+            <button type="button" class="chip ${allTopics ? "on" : ""}" data-act="genTopic" data-topic="*" aria-pressed="${allTopics}">Sve teme</button>
+            ${Object.entries(TOPICS).map(([k, v]) => {
+              const on = !allTopics && genOpts.topics.includes(k);
+              return `<button type="button" class="chip ${on ? "on" : ""}" data-act="genTopic" data-topic="${k}" aria-pressed="${on}">${esc(v)}</button>`;
+            }).join("")}
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Broj rečenica: <output id="countOut">${Math.min(genOpts.count, avail)}</output></legend>
+          <input type="range" id="genCount" min="3" max="${Math.max(3, Math.min(20, avail))}" step="1" value="${Math.min(genOpts.count, avail)}" aria-label="Broj rečenica" />
+        </fieldset>
+
+        <fieldset>
+          <legend>Vrste vežbi</legend>
+          <label class="switch"><input type="checkbox" data-gen="gaps" ${genOpts.gaps ? "checked" : ""}/><span></span>Praznine – jedna reč se čuje kao pištanje, pogađaš je iz prevoda</label>
+          <label class="switch"><input type="checkbox" data-gen="choice" ${genOpts.choice ? "checked" : ""}/><span></span>Izbor tačnog prevoda</label>
+          <label class="switch"><input type="checkbox" data-gen="qa" ${genOpts.qa ? "checked" : ""}/><span></span>Pitanja sa ponuđenim odgovorima</label>
+          <label class="switch"><input type="checkbox" data-gen="random" ${genOpts.random ? "checked" : ""}/><span></span>Nasumičan redosled</label>
+        </fieldset>
+
+        <button class="btn btn-primary btn-lg btn-block" data-act="generate">${icon("sparkles")}<span>Generiši</span></button>
+      </div>
+
+      <div id="genPreview"></div>
+    </div>`;
+
+  const range = $("#genCount");
+  range.addEventListener("input", () => {
+    genOpts.count = +range.value;
+    $("#countOut").textContent = range.value;
+    saveGenOpts();
+  });
+  view.querySelectorAll("[data-gen]").forEach(cb => cb.addEventListener("change", () => {
+    genOpts[cb.dataset.gen] = cb.checked;
+    saveGenOpts();
+    if (cb.dataset.gen === "easier") { genResult = null; renderGenerator(); }
+  }));
+  if (genResult) renderGenPreview();
+}
+
+function saveGenOpts() { updateSettings({ gen: genOpts }); }
+
+actions.genLang = el => { genOpts.lang = el.dataset.lang; genResult = null; saveGenOpts(); renderGenerator(); };
+const LEVEL_HINT = {
+  A1: "Kratke, jednostavne rečenice: pozdravi, brojevi, osnovne potrebe.",
+  A2: "Svakodnevne situacije: kupovina, putovanje, opisivanje navika.",
+  B1: "Prošlo vreme, planovi i uslovi („ako…“), duže rečenice. Ponekad i dve praznine.",
+  B2: "Složene rečenice, kondicional („da sam znao…“), mišljenja. Često dve praznine.",
+};
+actions.genLevel = el => {
+  genOpts.level = el.dataset.level;
+  genResult = null;
+  saveGenOpts();
+  renderGenerator();
+};
+function selectedLevels() {
+  const all = Object.keys(LEVELS);
+  const idx = Math.max(0, all.indexOf(genOpts.level));
+  return genOpts.easier ? all.slice(0, idx + 1) : [all[idx]];
+}
+actions.genTopic = el => {
+  const t = el.dataset.topic;
+  const all = Object.keys(TOPICS);
+  const isAll = genOpts.topics.length === all.length;
+  if (t === "*") genOpts.topics = all;
+  else if (isAll) genOpts.topics = [t];
+  else if (genOpts.topics.includes(t)) genOpts.topics = genOpts.topics.filter(x => x !== t);
+  else genOpts.topics = [...genOpts.topics, t];
+  if (!genOpts.topics.length) genOpts.topics = all;
+  saveGenOpts();
+  renderGenerator();
+};
+actions.generate = () => {
+  genResult = generateLesson(genOpts);
+  renderGenPreview();
+  $("#genPreview").scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
+const KIND_LABEL = { dictation: "Diktat", choice: "Izbor prevoda", qa: "Pitanje" };
+
+function renderGenPreview() {
+  const r = genResult;
+  $("#genPreview").innerHTML = `
+    <section class="panel">
+      <div class="panel-head">
+        <h2>${esc(r.name)}</h2>
+        <span class="muted">${sentencesLabel(r.items.length)}</span>
+      </div>
+      <p class="muted">Rečenice na stranom jeziku su skrivene da ne bi pokvarile diktat – videćeš ih tokom vežbe.</p>
+      <ol class="preview-list">
+        ${r.items.map(it => `
+          <li>
+            <span class="badges"><span class="badge badge-${it.kind}">${KIND_LABEL[it.kind]}</span><span class="badge badge-level">${it.level || ""}</span></span>
+            <span class="pv-text">${esc(it.translation)}</span>
+            <span class="pv-tr muted">${it.kind === "qa" ? "pitanje sa ponuđenim odgovorima" : it.sentence.includes("@") ? "sa prazninom" : "cela rečenica"}</span>
+          </li>`).join("")}
+      </ol>
+      <div class="btn-row">
+        <button class="btn btn-primary" data-act="genPractice">${icon("play")}<span>Vežbaj</span></button>
+        <button class="btn btn-ghost" data-act="genSave">${icon("download")}<span>Sačuvaj u moje</span></button>
+        <button class="btn btn-ghost" data-act="genEdit">${icon("edit")}<span>Izmeni</span></button>
+        <button class="btn btn-ghost" data-act="generate">${icon("refresh")}<span>Ponovo</span></button>
+      </div>
+    </section>`;
+}
+
+actions.genPractice = () => startSession({ title: genResult.name, content: genResult.content, gen: { ...genOpts } });
+actions.genSave = () => {
+  store.saveLesson({ name: genResult.name, content: genResult.content });
+  toast("Lekcija je sačuvana u „Moje lekcije“.", "ok");
+};
+actions.genEdit = () => {
+  editorDraft = { id: null, name: genResult.name, content: genResult.content };
+  go("#/uredi/nacrt");
+};
+
+// ====================================================================
+// Ekran: Editor lekcije
+// ====================================================================
+let editorDraft = null;
+
+function renderEditor(param) {
+  const key = decodeURIComponent(param);
+  let draft;
+  if (key === "nacrt" && editorDraft) draft = editorDraft;
+  else if (key === "novo") draft = { id: null, name: "", content: "Engleski#Srpski#0\n" };
+  else {
+    const l = store.getLesson(key);
+    if (!l) { toast("Lekcija nije pronađena."); return go("#/", true); }
+    draft = { id: l.id, name: l.name, content: l.content };
+  }
+  const parts = splitLesson(draft.content);
+  const langOptions = LANGS.map(l => l.name);
+  if (!langOptions.includes(parts.source)) langOptions.unshift(parts.source);
+
+  view.innerHTML = `
+    <div class="page narrow">
+      <h1 class="page-title">${icon("edit")} ${draft.id ? "Izmena lekcije" : "Nova lekcija"}</h1>
+
+      <div class="panel form">
+        <label class="field"><span>Naziv lekcije</span>
+          <input type="text" id="edName" value="${esc(draft.name)}" placeholder="npr. Engleski – putovanje" maxlength="80" />
+        </label>
+        <div class="field-row">
+          <label class="field"><span>Jezik koji se uči</span>
+            <select id="edSource">${langOptions.map(n => `<option ${n === parts.source ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+          </label>
+          <label class="field"><span>Jezik prevoda</span>
+            <input type="text" id="edTarget" value="${esc(parts.target)}" />
+          </label>
+        </div>
+        <label class="switch"><input type="checkbox" id="edRandom" ${parts.random ? "checked" : ""}/><span></span>Nasumičan redosled rečenica</label>
+      </div>
+
+      <details class="panel add-box" ${parts.body ? "" : "open"}>
+        <summary>${icon("plus")} Dodaj rečenicu (bez pisanja formata)</summary>
+        <div class="form">
+          <label class="field"><span>Vrsta</span>
+            <select id="adKind">
+              <option value="dictation">Diktat – sluša se i kuca</option>
+              <option value="choice">Izbor tačnog prevoda</option>
+              <option value="qa">Pitanje sa ponuđenim odgovorima</option>
+            </select>
+          </label>
+          <label class="field"><span>Rečenica na jeziku koji se uči</span>
+            <div class="input-with-btn">
+              <input type="text" id="adSentence" placeholder="npr. Where is the train station?" autocomplete="off" autocapitalize="sentences" />
+              <button type="button" class="btn btn-ghost btn-sm" data-act="markGap" title="Označi izabranu reč kao prazninu">@ Praznina</button>
+            </div>
+            <small class="muted">Označi reč i klikni „Praznina“ – u audiu će se čuti pištanje umesto nje.</small>
+          </label>
+          <label class="field"><span>Prevod</span><input type="text" id="adTranslation" placeholder="npr. Gde je železnička stanica?" autocomplete="off" /></label>
+          <div id="adExtra"></div>
+          <button type="button" class="btn btn-primary" data-act="addSentence">${icon("plus")}<span>Dodaj u lekciju</span></button>
+        </div>
+      </details>
+
+      <div class="panel form">
+        <label class="field"><span>Rečenice (jedna po redu)</span>
+          <textarea id="edBody" rows="10" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Hello world.#Zdravo svete.">${esc(parts.body)}</textarea>
+        </label>
+        <div id="edStatus" class="ed-status" aria-live="polite"></div>
+        <details class="help">
+          <summary>Pomoć za format</summary>
+          <ul>
+            <li><code>Rečenica#Prevod</code> – diktat (slušaš, izgovaraš i kucaš).</li>
+            <li><code>$Rečenica#Prevod#Pogrešan prevod 1#Pogrešan prevod 2</code> – biraš tačan prevod.</li>
+            <li><code>*Pitanje#Prevod#Tačan odgovor#Pogrešan 1#Pogrešan 2</code> – biraš odgovor na pitanje.</li>
+            <li><code>@reč@</code> – praznina; <code>@$k$alibracija@</code> otkriva prvo slovo u rešenju.</li>
+            <li>Opciono, posle prevoda možeš dodati 5 kontrola Y/N: Slušaj, Govori, Kucanje, Rešenje, Prevod. Npr. <code>Hello.#Zdravo.#Y#N#Y#Y#Y</code> isključuje govor.</li>
+          </ul>
+        </details>
+      </div>
+
+      <div class="btn-row sticky-actions">
+        <button class="btn btn-primary" data-act="saveLesson" data-id="${esc(draft.id || "")}">${icon("check")}<span>Sačuvaj</span></button>
+        <button class="btn btn-ghost" data-act="tryLesson">${icon("play")}<span>Probaj</span></button>
+        <a class="btn btn-ghost" href="#/">Otkaži</a>
+      </div>
+    </div>`;
+
+  const validate = () => {
+    const res = parseLesson(editorContent());
+    const st = $("#edStatus");
+    if (!$("#edBody").value.trim()) { st.className = "ed-status"; st.textContent = "Dodaj bar jednu rečenicu."; return res; }
+    if (res.errors.length) {
+      st.className = "ed-status bad";
+      st.innerHTML = `<b>Greške:</b><ul>${res.errors.map(e => `<li>${esc(e.replace(/^Red (\d+)/, (_, n) => `Red ${n - 1}`))}</li>`).join("")}</ul>`;
+    } else {
+      st.className = "ed-status ok";
+      st.textContent = `✓ Ispravno – ${sentencesLabel(res.items.length)}.`;
+    }
+    return res;
+  };
+  let t;
+  ["edBody", "edSource", "edTarget", "edRandom"].forEach(id =>
+    $("#" + id).addEventListener("input", () => { clearTimeout(t); t = setTimeout(validate, 250); }));
+  $("#adKind").addEventListener("change", renderAddExtra);
+  renderAddExtra();
+  validate();
+}
+
+function renderAddExtra() {
+  const kind = $("#adKind").value;
+  $("#adExtra").innerHTML = kind === "choice" ? `
+      <div class="field-row">
+        <label class="field"><span>Pogrešan prevod 1</span><input type="text" id="adW1" autocomplete="off" /></label>
+        <label class="field"><span>Pogrešan prevod 2</span><input type="text" id="adW2" autocomplete="off" /></label>
+      </div>`
+    : kind === "qa" ? `
+      <label class="field"><span>Tačan odgovor (na jeziku koji se uči)</span><input type="text" id="adA" autocomplete="off" /></label>
+      <div class="field-row">
+        <label class="field"><span>Pogrešan odgovor 1</span><input type="text" id="adW1" autocomplete="off" /></label>
+        <label class="field"><span>Pogrešan odgovor 2</span><input type="text" id="adW2" autocomplete="off" /></label>
+      </div>` : "";
+}
+
+function editorContent() {
+  return joinLesson({
+    source: $("#edSource").value,
+    target: $("#edTarget").value.trim() || "Srpski",
+    random: $("#edRandom").checked,
+    body: $("#edBody").value,
+  });
+}
+
+actions.markGap = () => {
+  const inp = $("#adSentence");
+  let { selectionStart: s, selectionEnd: e, value: v } = inp;
+  if (s === e) {
+    // Bez selekcije: uzmi reč na kojoj je kursor.
+    while (s > 0 && /[\p{L}'-]/u.test(v[s - 1])) s--;
+    while (e < v.length && /[\p{L}'-]/u.test(v[e])) e++;
+  }
+  if (s === e) return toast("Prvo označi reč u rečenici.");
+  inp.value = v.slice(0, s) + "@" + v.slice(s, e) + "@" + v.slice(e);
+  inp.focus();
+};
+
+actions.addSentence = () => {
+  const val = id => normalizeText($(id)?.value || "");
+  const kind = $("#adKind").value;
+  const s = val("#adSentence"), tr = val("#adTranslation");
+  const fields = [s, tr, val("#adA"), val("#adW1"), val("#adW2")];
+  if (fields.some(f => f.includes("#"))) return toast("Znak # nije dozvoljen u tekstu.", "bad");
+  if (!s || !tr) return toast("Unesi rečenicu i prevod.", "bad");
+  let line = `${s}#${tr}`;
+  if (kind === "choice") {
+    const w = [val("#adW1"), val("#adW2")].filter(Boolean);
+    if (!w.length) return toast("Unesi bar jedan pogrešan prevod.", "bad");
+    line = `$${line}#${w.join("#")}`;
+  }
+  if (kind === "qa") {
+    const a = val("#adA"), w = [val("#adW1"), val("#adW2")].filter(Boolean);
+    if (!a || !w.length) return toast("Unesi tačan i bar jedan pogrešan odgovor.", "bad");
+    line = `*${line}#${a}#${w.join("#")}`;
+  }
+  const body = $("#edBody");
+  body.value = (body.value.trim() ? body.value.replace(/\s+$/, "") + "\n" : "") + line;
+  body.dispatchEvent(new Event("input"));
+  ["#adSentence", "#adTranslation", "#adA", "#adW1", "#adW2"].forEach(id => { const el = $(id); if (el) el.value = ""; });
+  $("#adSentence").focus();
+  toast("Rečenica je dodata.", "ok");
+};
+
+actions.saveLesson = el => {
+  const name = $("#edName").value.trim();
+  const content = editorContent();
+  if (!name) { $("#edName").focus(); return toast("Unesi naziv lekcije.", "bad"); }
+  const res = parseLesson(content);
+  if (res.errors.length) return errorsDialog("Lekcija ima greške", res.errors);
+  try {
+    store.saveLesson({ id: el.dataset.id || null, name, content });
+    editorDraft = null;
+    toast("Lekcija je sačuvana.", "ok");
+    go("#/");
+  } catch (e) { toast(e.message, "bad"); }
+};
+
+actions.tryLesson = () => {
+  const content = editorContent();
+  const res = parseLesson(content);
+  if (res.errors.length) return errorsDialog("Lekcija ima greške", res.errors);
+  editorDraft = { id: $("[data-act=saveLesson]").dataset.id || null, name: $("#edName").value, content };
+  history.replaceState(null, "", "#/uredi/nacrt"); // dugme "nazad" vraća u editor sa izmenama
+  startSession({ title: $("#edName").value.trim() || "Probna lekcija", content });
+};
+
+// ====================================================================
+// Ekran: Podeljena lekcija (#/l/...)
+// ====================================================================
+async function renderShared(code) {
+  view.innerHTML = `<div class="page narrow"><div class="panel">Učitavam lekciju…</div></div>`;
+  let data;
+  try { data = await decodeShare(code); } catch { data = null; }
+  const parsed = data && parseLesson(data.content);
+  if (!data || parsed.errors.length) {
+    view.innerHTML = `<div class="page narrow"><div class="panel">
+      <h1>Link nije ispravan</h1>
+      <p class="muted">Lekcija iz ovog linka ne može da se učita. Proveri da li je link kopiran ceo.</p>
+      <a class="btn btn-primary" href="#/">Na početnu</a></div></div>`;
+    return;
+  }
+  sharedData = data;
+  view.innerHTML = `
+    <div class="page narrow">
+      <div class="panel shared">
+        <p class="eyebrow">Neko je podelio lekciju sa tobom</p>
+        <h1>${esc(data.name)}</h1>
+        <p class="muted">${esc(parsed.meta.source)} → ${esc(parsed.meta.target)} · ${sentencesLabel(parsed.items.length)}</p>
+        <div class="btn-row">
+          <button class="btn btn-primary btn-lg" data-act="sharedStart">${icon("play")}<span>Vežbaj odmah</span></button>
+          <button class="btn btn-ghost btn-lg" data-act="sharedSave">${icon("download")}<span>Sačuvaj u moje</span></button>
+        </div>
+      </div>
+    </div>`;
+}
+let sharedData = null;
+actions.sharedStart = () => startSession({ title: sharedData.name, content: sharedData.content });
+actions.sharedSave = () => {
+  store.saveLesson({ name: sharedData.name, content: sharedData.content });
+  toast("Lekcija je sačuvana u „Moje lekcije“.", "ok");
+  go("#/", true);
+};
+
+// ====================================================================
+// Vežba
+// ====================================================================
+let session = null;
+
+function newItemState() {
+  return {
+    listened: false, typed: "",
+    typing: null, typingSolved: false, typingWrong: 0,
+    speech: null, speechSolved: false, speechSkipped: false, speechWrong: 0, listening: false,
+    choiceWrongIdx: [], choiceSolved: false, choiceWrong: 0,
+    showAnswer: false, showTranslation: false,
+  };
+}
+
+function startSession({ title, content, lessonId = null, gen = null }) {
+  const parsed = parseLesson(content);
+  if (parsed.errors.length) return errorsDialog("Lekcija ima greške", parsed.errors);
+  const items = parsed.meta.random ? shuffle(parsed.items) : parsed.items;
+  session = {
+    title, content, lessonId, gen, meta: parsed.meta, items,
+    st: items.map(newItemState), index: 0,
+    started: Date.now(), finished: false, saved: false,
+  };
+  unlockAudio();
+  go("#/vezba");
+}
+
+function needs(i) {
+  const it = session.items[i];
+  return {
+    typing: it.allow.check,
+    speech: it.allow.speak && sttSupported && settings.requireSpeech,
+    choice: it.kind !== "dictation",
+  };
+}
+function isSolved(i) {
+  const n = needs(i), s = session.st[i], it = session.items[i];
+  if (!n.typing && !n.speech && !n.choice) return s.listened || !it.allow.listen || !ttsSupported;
+  return (!n.typing || s.typingSolved) && (!n.speech || s.speechSolved) && (!n.choice || s.choiceSolved);
+}
+function hasErrors(i) {
+  const s = session.st[i];
+  return s.typingWrong + s.speechWrong + s.choiceWrong > 0;
+}
+function solvedCount() { return session ? session.items.filter((_, i) => isSolved(i)).length : 0; }
+function choicesEnabled(i) {
+  const s = session.st[i], it = session.items[i];
+  return s.listened || s.showAnswer || !it.allow.listen || !ttsSupported;
+}
+
+function renderPlayer() {
+  if (!session) return go("#/", true);
+  view.innerHTML = `
+    <div class="player">
+      <div class="player-top">
+        <button class="icon-btn" data-act="exitPlayer" aria-label="Nazad na lekcije" title="Nazad">${icon("back")}</button>
+        <div class="pt-title">
+          <b>${esc(session.title)}</b>
+          <span class="muted" id="ptProgress"></span>
+        </div>
+        <button class="icon-btn" data-act="settings" aria-label="Podešavanja" title="Podešavanja">${icon("sliders")}</button>
+      </div>
+      <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+      <div class="dots" id="dots" role="tablist" aria-label="Rečenice"></div>
+      ${!sttSupported && session.items.some(it => it.allow.speak) ? `
+        <p class="notice">Ovaj browser ne podržava prepoznavanje govora, pa se vežba izgovora preskače. Za govor koristi Chrome ili Edge (ili Safari na iPhone-u).</p>` : ""}
+      <article class="card" id="card" aria-live="polite"></article>
+      <div class="player-nav">
+        <button class="btn btn-ghost" data-act="prev" id="btnPrev">${icon("left")}<span>Prethodna</span></button>
+        <button class="btn btn-primary" data-act="next" id="btnNext"><span>Sledeća</span>${icon("right")}</button>
+      </div>
+      <p class="kbd-hint">Prečice: <kbd>Enter</kbd> proveri / dalje · <kbd>Alt</kbd>+<kbd>1</kbd> slušaj · <kbd>Alt</kbd>+<kbd>2</kbd> izgovori · <kbd>Alt</kbd>+<kbd>3</kbd> rešenje · <kbd>Alt</kbd>+<kbd>4</kbd> prevod · <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> rečenice</p>
+    </div>`;
+  renderCard();
+}
+
+const RATES = [0.6, 0.8, 1, 1.2];
+
+function renderCard({ autoplay = false } = {}) {
+  const i = session.index, it = session.items[i], s = session.st[i];
+  const n = needs(i);
+  const instructions = {
+    dictation: it.hasGap
+      ? "Poslušaj rečenicu i ukucaj je. Pištanje zamenjuje reč koja nedostaje – pogodi je pomoću prevoda."
+      : "Poslušaj rečenicu, izgovori je i ukucaj.",
+    choice: "Poslušaj rečenicu i izaberi tačan prevod.",
+    qa: "Poslušaj pitanje i izaberi odgovarajući odgovor.",
+  };
+  const micBtn = it.allow.speak ? `
+    <button class="btn btn-mic" data-act="speak" id="btnMic" ${sttSupported ? "" : "disabled title=\"Browser ne podržava prepoznavanje govora\""}>
+      ${icon("mic")}<span>Izgovori</span>
+    </button>` : "";
+
+  $("#card").innerHTML = `
+    <div class="card-head">
+      <span class="badge badge-${it.kind}">${KIND_LABEL[it.kind]}</span>
+      <span class="muted">${i + 1} / ${session.items.length}</span>
+      <span class="spacer"></span>
+      <div class="tasks" id="tasks"></div>
+    </div>
+    <p class="instruction">${instructions[it.kind]}</p>
+
+    <div class="listen-row">
+      <button class="btn btn-listen" data-act="listen" id="btnListen" ${it.allow.listen && ttsSupported ? "" : "disabled"}>
+        ${icon("volume")}<span>Slušaj</span>
+      </button>
+      <div class="seg" role="group" aria-label="Brzina govora">
+        ${RATES.map(r => `<button type="button" data-act="rate" data-rate="${r}" class="${r === settings.rate ? "on" : ""}" aria-pressed="${r === settings.rate}">${r}×</button>`).join("")}
+      </div>
+    </div>
+
+    <div class="hint-row">
+      <button class="chip-btn" data-act="toggleAnswer" ${it.allow.answer ? "" : "disabled"}>${icon("eye")}<span>Rešenje</span></button>
+      <button class="chip-btn" data-act="toggleTranslation" ${it.allow.translation ? "" : "disabled"}>${icon("lang")}<span>Prevod</span></button>
+    </div>
+    <div id="hints"></div>
+    <div id="choices"></div>
+
+    ${n.typing ? `
+      <div class="type-box">
+        <label class="sr-only" for="inp">Ukucaj rečenicu</label>
+        <textarea id="inp" rows="1" lang="${esc(session.meta.code)}" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Ukucaj šta čuješ…">${esc(s.typed)}</textarea>
+        <div class="type-actions">
+          ${micBtn}
+          <button class="btn btn-check" data-act="check" id="btnCheck">${icon("check")}<span>Proveri</span></button>
+        </div>
+      </div>` : micBtn ? `<div class="type-actions solo">${micBtn}</div>` : ""}
+
+    <div id="feedback"></div>`;
+
+  const inp = $("#inp");
+  if (inp) {
+    autoGrow(inp);
+    inp.addEventListener("input", () => {
+      s.typed = inp.value;
+      if (s.typing && s.typing.status !== "ok") { s.typing = null; renderFeedback(); }
+      autoGrow(inp);
+    });
+    inp.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (isSolved(session.index)) actions.next(); else actions.check();
+      }
+    });
+  }
+  refreshPlayer();
+  if (autoplay && settings.autoPlay !== false && it.allow.listen && ttsSupported) actions.listen();
+  else if (inp && !s.typingSolved && matchMedia("(pointer: fine)").matches) inp.focus({ preventScroll: true });
+}
+
+function autoGrow(el) { el.style.height = "auto"; el.style.height = el.scrollHeight + 2 + "px"; }
+
+function refreshPlayer() {
+  if (!session || document.body.dataset.view !== "player") return;
+  const i = session.index, s = session.st[i], it = session.items[i], n = needs(i);
+  const solved = isSolved(i);
+  const done = solvedCount(), total = session.items.length;
+
+  $("#ptProgress").textContent = `${done} / ${total} rešeno`;
+  $("#progressBar").style.width = `${(done / total) * 100}%`;
+  $("#card").classList.toggle("solved", solved);
+
+  // tačkice
+  $("#dots").innerHTML = session.items.map((_, k) => {
+    const cls = [k === i ? "current" : "", isSolved(k) ? (hasErrors(k) ? "done err" : "done") : hasErrors(k) ? "err" : ""].join(" ");
+    return `<button class="dot ${cls}" data-act="jump" data-i="${k}" role="tab" aria-selected="${k === i}" aria-label="Rečenica ${k + 1}${isSolved(k) ? ", rešena" : ""}"></button>`;
+  }).join("");
+
+  // zadaci
+  const task = (label, ok, wrong, ic) =>
+    `<span class="task ${ok ? "ok" : wrong ? "bad" : ""}" title="${label}">${icon(ok ? "check" : ic)}<span>${label}</span></span>`;
+  $("#tasks").innerHTML = [
+    n.choice ? task("Izbor", s.choiceSolved, s.choiceWrong, "list") : "",
+    n.speech ? task(s.speechSkipped ? "Govor (presk.)" : "Govor", s.speechSolved, s.speechWrong, "mic") : "",
+    n.typing ? task("Kucanje", s.typingSolved, s.typingWrong, "edit") : "",
+  ].join("");
+
+  // pomoć
+  $("#hints").innerHTML = [
+    s.showAnswer ? `<div class="hint-box no-copy"><small>Rešenje</small>${esc(it.mask)}</div>` : "",
+    s.showTranslation ? `<div class="hint-box no-copy"><small>Prevod (${esc(session.meta.target)})</small>${esc(it.translation)}</div>` : "",
+  ].join("");
+  document.querySelector('[data-act="toggleAnswer"]')?.setAttribute("aria-pressed", s.showAnswer);
+  document.querySelector('[data-act="toggleTranslation"]')?.setAttribute("aria-pressed", s.showTranslation);
+
+  // ponuđeni odgovori
+  if (it.kind !== "dictation") {
+    const enabled = choicesEnabled(i);
+    $("#choices").innerHTML = `
+      <div class="choice-area">
+        <div class="choice-title">${it.kind === "choice" ? "Izaberi tačan prevod:" : "Izaberi tačan odgovor:"}
+          ${enabled ? "" : `<small class="muted">(prvo poslušaj)</small>`}</div>
+        <div class="choice-grid">
+          ${it.choices.map((c, k) => {
+            const correct = s.choiceSolved && c === it.correct;
+            const wrong = s.choiceWrongIdx.includes(k);
+            const dis = !enabled || s.choiceSolved || wrong;
+            return `<button type="button" class="choice ${correct ? "correct" : ""} ${wrong ? "wrong" : ""}" data-act="choose" data-k="${k}" ${dis ? "disabled" : ""}>
+              <kbd class="choice-key">${k + 1}</kbd><span>${esc(c)}</span>${correct ? icon("check") : wrong ? icon("x") : ""}</button>`;
+          }).join("")}
+        </div>
+      </div>`;
+  }
+
+  // unos
+  const inp = $("#inp");
+  if (inp) {
+    inp.readOnly = s.typingSolved;
+    inp.classList.toggle("ok", s.typingSolved);
+    inp.classList.toggle("bad", s.typing?.status === "wrong");
+    $("#btnCheck").disabled = s.typingSolved;
+  }
+  const mic = $("#btnMic");
+  if (mic && sttSupported) {
+    mic.classList.toggle("listening", s.listening);
+    mic.querySelector("span").textContent = s.listening ? "Slušam…" : "Izgovori";
+    mic.disabled = s.speechSolved && n.speech;
+  }
+
+  renderFeedback();
+
+  // navigacija
+  const allSolved = done === total;
+  $("#btnPrev").disabled = i === 0;
+  const next = $("#btnNext");
+  next.querySelector("span").textContent = allSolved ? "Završi" : i === total - 1 ? "Nerešene" : "Sledeća";
+  next.classList.toggle("pulse", solved);
+  next.classList.toggle("btn-primary", solved || allSolved);
+  next.classList.toggle("btn-ghost", !(solved || allSolved));
+}
+
+function renderFeedback() {
+  const i = session.index, s = session.st[i], it = session.items[i], n = needs(i);
+  const parts = [];
+  if (s.speech) {
+    parts.push(s.speech.ok
+      ? `<div class="fb fb-ok">${icon("check")}<div><b>Tačan izgovor!</b></div></div>`
+      : `<div class="fb fb-bad">${icon("mic")}<div><b>Čuo sam:</b><div class="diff">${s.speech.html || "<i>ništa</i>"}</div></div></div>`);
+  }
+  if (s.typing) {
+    const t = s.typing;
+    if (t.status === "ok") parts.push(`<div class="fb fb-ok">${icon("check")}<div><b>Tačno ukucano!</b></div></div>`);
+    if (t.status === "punct") parts.push(`<div class="fb fb-warn">${icon("edit")}<div><b>Skoro – nedostaje znak na kraju rečenice:</b><div class="diff">${t.html}</div></div></div>`);
+    if (t.status === "wrong") parts.push(`<div class="fb fb-bad">${icon("x")}<div><b>Ima grešaka (pokušaj ${s.typingWrong}):</b><div class="diff">${t.html}</div>
+      <small class="legend"><span class="bad-char">a</span> pogrešno slovo · <span class="ins-mark"></span> nedostaje slovo · <span class="tok tok-missing">___</span> nedostaje reč · <span class="tok tok-extra">reč</span> višak</small></div></div>`);
+  }
+  if (n.speech && !s.speechSolved && sttSupported) {
+    parts.push(`<button class="link-btn" data-act="skipSpeech">${icon("skip")} Ne mogu sada da pričam – preskoči govor</button>`);
+  }
+  if (isSolved(i)) {
+    parts.push(`<div class="fb fb-done">
+      <div class="done-text"><b>${esc(it.text)}</b><span>${esc(it.translation)}</span>
+      ${it.kind === "qa" ? `<span class="muted">Odgovor: ${esc(it.correct)}</span>` : ""}</div>
+    </div>`);
+  }
+  $("#feedback").innerHTML = parts.join("");
+}
+
+// ---------- Akcije u vežbi ----------
+actions.listen = async () => {
+  const i = session.index, it = session.items[i];
+  if (!it.allow.listen) return;
+  const btn = $("#btnListen");
+  btn?.classList.add("playing");
+  session.st[i].listened = true;
+  refreshPlayer();
+  const voiceName = settings.voices?.[session.meta.code.slice(0, 2)] || "";
+  await playSentence(it.display, session.meta.code, { rate: settings.rate, voiceName });
+  btn?.classList.remove("playing");
+  if (session && session.index === i && isSolved(i) === false) {
+    const inp = $("#inp");
+    if (inp && !session.st[i].typingSolved && matchMedia("(pointer: fine)").matches) inp.focus({ preventScroll: true });
+  }
+  if (session?.index === i) refreshPlayer();
+};
+
+actions.rate = el => {
+  updateSettings({ rate: +el.dataset.rate });
+  document.querySelectorAll('[data-act="rate"]').forEach(b => {
+    const on = +b.dataset.rate === settings.rate;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on);
+  });
+};
+
+actions.toggleAnswer = () => {
+  const s = session.st[session.index];
+  s.showAnswer = !s.showAnswer;
+  refreshPlayer();
+};
+actions.toggleTranslation = () => {
+  const s = session.st[session.index];
+  s.showTranslation = !s.showTranslation;
+  refreshPlayer();
+};
+
+actions.check = () => {
+  const i = session.index, s = session.st[i], it = session.items[i];
+  const inp = $("#inp");
+  if (!inp || s.typingSolved) return;
+  const r = checkTyping(inp.value, it.display, { strict: settings.strictTyping });
+  if (r.status === "empty") {
+    inp.classList.remove("shake"); void inp.offsetWidth; inp.classList.add("shake");
+    return toast("Prvo ukucaj rečenicu.");
+  }
+  inp.value = s.typed = r.normalized;
+  autoGrow(inp);
+  s.typing = r;
+  if (r.status === "ok") s.typingSolved = true;
+  if (r.status === "wrong") s.typingWrong++;
+  afterAttempt(i);
+};
+
+actions.speak = async () => {
+  const i = session.index, s = session.st[i];
+  if (s.listening) { stopListening(); s.listening = false; return refreshPlayer(); }
+  s.listening = true;
+  refreshPlayer();
+  const res = await listen(session.meta.code);
+  if (!session || session.index !== i) return;
+  s.listening = false;
+  if (res.error) {
+    const msg = {
+      "not-allowed": "Mikrofon nije dozvoljen. Dozvoli ga u podešavanjima browsera.",
+      "service-not-allowed": "Prepoznavanje govora nije dozvoljeno u ovom browseru.",
+      "no-speech": "Nisam ništa čuo – pokušaj ponovo, malo glasnije.",
+      "audio-capture": "Mikrofon nije pronađen.",
+      network: "Prepoznavanje govora trenutno zahteva internet konekciju.",
+      aborted: "",
+    }[res.error] ?? "Prepoznavanje govora nije uspelo, pokušaj ponovo.";
+    if (msg) toast(msg, "bad");
+    return refreshPlayer();
+  }
+  const r = checkSpeech(res.alternatives, session.items[i].display);
+  s.speech = r;
+  if (r.ok) s.speechSolved = true; else s.speechWrong++;
+  afterAttempt(i);
+};
+
+actions.skipSpeech = () => {
+  const s = session.st[session.index];
+  s.speechSolved = true;
+  s.speechSkipped = true;
+  afterAttempt(session.index);
+};
+
+actions.choose = el => {
+  const i = session.index, s = session.st[i], it = session.items[i];
+  const k = +el.dataset.k;
+  if (!choicesEnabled(i) || s.choiceSolved) return;
+  if (it.choices[k] === it.correct) s.choiceSolved = true;
+  else { s.choiceWrong++; s.choiceWrongIdx.push(k); }
+  afterAttempt(i);
+};
+
+function afterAttempt(i) {
+  refreshPlayer();
+  if (isSolved(i)) {
+    if (solvedCount() === session.items.length) {
+      toast("Sve rečenice su rešene! 🎉", "ok");
+      $("#btnNext")?.focus({ preventScroll: true });
+    } else if (settings.autoNext) {
+      setTimeout(() => { if (session?.index === i && document.body.dataset.view === "player") actions.next(); }, 1400);
+    }
+    if (!matchMedia("(pointer: fine)").matches) $("#feedback")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function goToIndex(k) {
+  if (k < 0 || k >= session.items.length || k === session.index) return;
+  stopAudio();
+  stopListening();
+  session.st[session.index].listening = false;
+  session.index = k;
+  renderCard({ autoplay: true });
+  $("#card").scrollIntoView({ block: "nearest" });
+}
+
+actions.prev = () => goToIndex(session.index - 1);
+actions.next = () => {
+  const total = session.items.length;
+  if (solvedCount() === total) return finishSession();
+  for (let step = 1; step <= total; step++) {
+    const k = (session.index + step) % total;
+    if (!isSolved(k) || step === 1 && session.index < total - 1) return goToIndex(k);
+  }
+};
+actions.jump = el => goToIndex(+el.dataset.i);
+actions.exitPlayer = () => go("#/");
+
+document.addEventListener("keydown", e => {
+  if (document.body.dataset.view !== "player" || dlg.open || !session) return;
+  const inField = e.target.matches("input, textarea, select");
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    const map = { "1": "listen", "2": "speak", "3": "toggleAnswer", "4": "toggleTranslation", ArrowLeft: "prev", ArrowRight: "next" };
+    const key = e.code.startsWith("Digit") ? e.code.slice(5) : e.key;
+    if (map[key]) {
+      e.preventDefault();
+      const it = session.items[session.index];
+      if (key === "2" && !(it.allow.speak && sttSupported)) return;
+      actions[map[key]]();
+    }
+    return;
+  }
+  if (!inField && !e.ctrlKey && !e.metaKey && /^[1-9]$/.test(e.key)) {
+    const btn = document.querySelector(`[data-act="choose"][data-k="${+e.key - 1}"]`);
+    if (btn && !btn.disabled) { e.preventDefault(); actions.choose(btn); }
+  }
+  if (!inField && e.key === "Enter" && isSolved(session.index) && !e.target.closest("button, a")) {
+    e.preventDefault();
+    actions.next();
+  }
+});
+
+// ====================================================================
+// Rezultat
+// ====================================================================
+function finishSession() {
+  session.finished = true;
+  if (!session.saved) {
+    session.saved = true;
+    const st = session.st;
+    store.addHistory({
+      at: new Date().toISOString(),
+      title: session.title,
+      source: session.meta.source,
+      total: session.items.length,
+      clean: session.items.filter((_, i) => !hasErrors(i)).length,
+      typingWrong: st.reduce((a, s) => a + s.typingWrong, 0),
+      speechWrong: st.reduce((a, s) => a + s.speechWrong, 0),
+      choiceWrong: st.reduce((a, s) => a + s.choiceWrong, 0),
+      skipped: st.filter(s => s.speechSkipped).length,
+      seconds: Math.round((Date.now() - session.started) / 1000),
+    });
+  }
+  go("#/rezultat");
+}
+
+function fmtDuration(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m ? `${m} min ${s} s` : `${s} s`;
+}
+
+function renderResults() {
+  if (!session || !session.finished) return go("#/", true);
+  const total = session.items.length;
+  const clean = session.items.filter((_, i) => !hasErrors(i)).length;
+  const pct = Math.round((clean / total) * 100);
+  const msg = pct === 100 ? "Savršeno – bez ijedne greške!" : pct >= 80 ? "Odlično urađeno!" : pct >= 50 ? "Dobro je, samo nastavi!" : "Vežba čini majstora – probaj ponovo.";
+  const withErrors = session.items.map((_, i) => i).filter(hasErrors);
+  const sec = Math.round((Date.now() - session.started) / 1000);
+
+  view.innerHTML = `
+    <div class="page narrow">
+      <section class="panel result-hero">
+        <div class="ring" style="--p:${pct}"><span>${pct}%</span></div>
+        <div>
+          <h1>${msg}</h1>
+          <p class="muted">${esc(session.title)}</p>
+          <p>${clean} od ${total} ${plural(total, "rečenice", "rečenice", "rečenica")} bez greške · ${fmtDuration(sec)}</p>
+        </div>
+      </section>
+
+      <div class="btn-row">
+        ${withErrors.length ? `<button class="btn btn-primary" data-act="retryErrors">${icon("refresh")}<span>Ponovi greške (${withErrors.length})</span></button>` : ""}
+        <button class="btn ${withErrors.length ? "btn-ghost" : "btn-primary"}" data-act="retryAll">${icon("refresh")}<span>Ponovi celu</span></button>
+        ${session.gen ? `<button class="btn btn-ghost" data-act="genAgain">${icon("sparkles")}<span>Nova generisana</span></button>` : ""}
+        <a class="btn btn-ghost" href="#/">${icon("book")}<span>Lekcije</span></a>
+      </div>
+
+      <section class="panel">
+        <h2>Pregled rečenica</h2>
+        <ul class="result-list">
+          ${session.items.map((it, i) => {
+            const s = session.st[i];
+            const tags = [
+              s.typingWrong ? `<span class="tag bad">Kucanje: ${s.typingWrong}</span>` : "",
+              s.speechWrong ? `<span class="tag bad">Govor: ${s.speechWrong}</span>` : "",
+              s.choiceWrong ? `<span class="tag bad">Izbor: ${s.choiceWrong}</span>` : "",
+              s.speechSkipped ? `<span class="tag">Govor preskočen</span>` : "",
+            ].join("");
+            return `<li class="${hasErrors(i) ? "has-err" : ""}">
+              <span class="rl-icon">${icon(hasErrors(i) ? "x" : "check")}</span>
+              <div><b>${esc(it.text)}</b><span class="muted">${esc(it.translation)}</span>${tags ? `<div class="tags">${tags}</div>` : ""}</div>
+              <button class="icon-btn" data-act="sayResult" data-i="${i}" aria-label="Poslušaj">${icon("volume")}</button>
+            </li>`;
+          }).join("")}
+        </ul>
+      </section>
+    </div>`;
+}
+
+actions.sayResult = el => {
+  const it = session.items[+el.dataset.i];
+  playSentence(it.text, session.meta.code, { rate: settings.rate, voiceName: settings.voices?.[session.meta.code.slice(0, 2)] });
+};
+actions.retryAll = () => startSession({ title: session.title, content: session.content, lessonId: session.lessonId, gen: session.gen });
+actions.retryErrors = () => {
+  const keep = session.items.map((_, i) => i).filter(hasErrors);
+  const old = session;
+  session = {
+    ...old,
+    items: keep.map(i => old.items[i]),
+    st: keep.map(newItemState),
+    index: 0, started: Date.now(), finished: false, saved: false,
+    title: `${old.title} – greške`,
+  };
+  go("#/vezba");
+};
+actions.genAgain = () => {
+  genOpts = { ...genOpts, ...session.gen };
+  genResult = generateLesson(genOpts);
+  startSession({ title: genResult.name, content: genResult.content, gen: { ...genOpts } });
+};
+
+// ====================================================================
+// Istorija
+// ====================================================================
+function dayKey(d) { return new Date(d).toLocaleDateString("sv-SE"); }
+
+function streak(history) {
+  const days = new Set(history.map(h => dayKey(h.at)));
+  let count = 0;
+  const d = new Date();
+  if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
+  while (days.has(dayKey(d))) { count++; d.setDate(d.getDate() - 1); }
+  return count;
+}
+
+function renderHistory() {
+  const h = store.getHistory();
+  const totalSentences = h.reduce((a, r) => a + (r.total || 0), 0);
+  const totalClean = h.reduce((a, r) => a + (r.clean || 0), 0);
+  const acc = totalSentences ? Math.round((totalClean / totalSentences) * 100) : 0;
+  const fmt = iso => new Date(iso).toLocaleString("sr-Latn-RS", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  view.innerHTML = `
+    <div class="page narrow">
+      <h1 class="page-title">${icon("book")} Istorija vežbanja</h1>
+      <div class="stats">
+        <div class="stat"><b>${h.length}</b><span>završenih vežbi</span></div>
+        <div class="stat"><b>${totalSentences}</b><span>uvežbanih rečenica</span></div>
+        <div class="stat"><b>${acc}%</b><span>bez greške</span></div>
+        <div class="stat"><b>${streak(h)}</b><span>${plural(streak(h), "dan", "dana", "dana")} zaredom</span></div>
+      </div>
+      ${h.length ? `
+        <section class="panel">
+          <ul class="history-list">
+            ${h.slice(0, 60).map(r => `
+              <li>
+                <div class="hl-main"><b>${esc(r.title)}</b><span class="muted">${esc(r.source || "")} · ${fmt(r.at)}${r.seconds ? ` · ${fmtDuration(r.seconds)}` : ""}</span></div>
+                <div class="hl-score ${r.clean === r.total ? "perfect" : ""}">${r.clean}/${r.total}</div>
+              </li>`).join("")}
+          </ul>
+          <button class="btn btn-ghost btn-sm" data-act="clearHistory">${icon("trash")}<span>Obriši istoriju</span></button>
+        </section>`
+      : `<div class="empty">Ovde će se pojaviti tvoje završene vežbe. <a href="#/generator">Generiši prvu lekciju</a>.</div>`}
+    </div>`;
+}
+
+actions.clearHistory = async () => {
+  if (await confirmDialog({ title: "Obrisati istoriju?", text: "Sve zabeležene vežbe biće trajno obrisane sa ovog uređaja.", ok: "Obriši", danger: true })) {
+    store.clearHistory();
+    renderHistory();
+  }
+};
+
+// ====================================================================
+// Podešavanja
+// ====================================================================
+actions.settings = () => {
+  const code = session && document.body.dataset.view === "player" ? session.meta.code : null;
+  const voices = code ? voicesFor(code) : [];
+  const langKey = code?.slice(0, 2);
+  openDialog(`
+    <form class="dlg-body settings">
+      <h2 id="dlgTitle">Podešavanja</h2>
+      <label class="switch"><input type="checkbox" name="requireSpeech" ${settings.requireSpeech ? "checked" : ""}/><span></span>
+        <span>Vežbaj izgovor<small>Rečenica je rešena tek kad je i izgovoriš.${sttSupported ? "" : " (Ovaj browser ne podržava prepoznavanje govora.)"}</small></span></label>
+      <label class="switch"><input type="checkbox" name="strictTyping" ${settings.strictTyping ? "checked" : ""}/><span></span>
+        <span>Strogo kucanje<small>Proveravaju se velika slova i interpunkcija.</small></span></label>
+      <label class="switch"><input type="checkbox" name="autoPlay" ${settings.autoPlay !== false ? "checked" : ""}/><span></span>
+        <span>Automatski pusti sledeću rečenicu</span></label>
+      <label class="switch"><input type="checkbox" name="autoNext" ${settings.autoNext ? "checked" : ""}/><span></span>
+        <span>Automatski pređi na sledeću kad rešiš</span></label>
+      <label class="field"><span>Tema</span>
+        <select name="theme">
+          <option value="auto" ${settings.theme === "auto" ? "selected" : ""}>Kao sistem</option>
+          <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>Tamna</option>
+          <option value="light" ${settings.theme === "light" ? "selected" : ""}>Svetla</option>
+        </select>
+      </label>
+      ${code ? `
+        <label class="field"><span>Glas za ${esc(session.meta.source)}</span>
+          <select name="voice">
+            <option value="">Automatski (najbolji dostupan)</option>
+            ${voices.map(v => `<option value="${esc(v.name)}" ${settings.voices?.[langKey] === v.name ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}
+          </select>
+          ${voices.length ? "" : `<small class="muted">Uređaj nema instaliran glas za ovaj jezik – izgovor može zvučati loše. Na telefonu dodaj glas u podešavanjima „Tekst u govor“.</small>`}
+        </label>` : ""}
+      <div class="dlg-actions"><button type="button" class="btn btn-primary" data-dlg="ok">Gotovo</button></div>
+    </form>`);
+  const form = dlg.querySelector("form");
+  form.addEventListener("change", e => {
+    const t = e.target;
+    if (t.name === "voice") updateSettings({ voices: { ...settings.voices, [langKey]: t.value } });
+    else updateSettings({ [t.name]: t.type === "checkbox" ? t.checked : t.value });
+  });
+  dlgCallback = () => { if (document.body.dataset.view === "player") refreshPlayer(); };
+};
+
+// ====================================================================
+// Start
+// ====================================================================
+route();
+
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}

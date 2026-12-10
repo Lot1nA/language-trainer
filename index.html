@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Language Trainer</title>
+  <meta name="description" content="Vežbaj strane jezike: slušaj, izgovori i ukucaj rečenice. Generiši lekcije jednim klikom." />
+  <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#f4f6fb" media="(prefers-color-scheme: light)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Trainer" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script>
+    // Tema se primenjuje pre iscrtavanja da ne bi treptalo.
+    try { var t = (JSON.parse(localStorage.getItem("lt.settings.v1")) || {}).theme; if (t && t !== "auto") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+</head>
+<body data-view="lessons">
+  <a class="skip-link" href="#view">Preskoči na sadržaj</a>
+
+  <header class="appbar">
+    <div class="appbar-inner">
+      <a class="brand" href="#/" aria-label="Language Trainer – početna">
+        <img src="icons/icon.svg" alt="" width="30" height="30" />
+        <span>Language Trainer</span>
+      </a>
+      <nav class="top-nav" aria-label="Glavna navigacija">
+        <a href="#/" data-nav="lessons">Lekcije</a>
+        <a href="#/generator" data-nav="generator">Generiši</a>
+        <a href="#/istorija" data-nav="history">Istorija</a>
+      </nav>
+      <button class="icon-btn" type="button" data-act="settings" aria-label="Podešavanja" title="Podešavanja">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="bottom-nav" aria-label="Glavna navigacija">
+    <a href="#/" data-nav="lessons">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+      <span>Lekcije</span>
+    </a>
+    <a href="#/generator" data-nav="generator">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
+      <span>Generiši</span>
+    </a>
+    <a href="#/istorija" data-nav="history">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>Istorija</span>
+    </a>
+  </nav>
+
+  <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="fileInput" accept=".txt,text/plain" hidden />
+
+  <noscript><p style="padding:24px">Za rad aplikacije potreban je JavaScript.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
