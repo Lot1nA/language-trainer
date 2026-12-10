@@ -6,7 +6,7 @@ import { BUILTIN } from "./builtin.js";
 import { generateLesson, availableCount } from "./generator.js";
 import { GEN_LANGS, TOPICS, LEVELS } from "./bank.js";
 import * as review from "./review.js";
-import { aiEnabled, aiGenerate, AI_LANGS, AI_LEVELS, AI_TOPIC_IDEAS } from "./ai.js";
+import { aiEnabled, aiGenerate, aiLangsOf, AI_LANGS, AI_MAX_LANGS, AI_LEVELS, AI_TOPIC_IDEAS } from "./ai.js";
 
 // ====================================================================
 // Pomoćne funkcije
@@ -533,10 +533,14 @@ function renderAiGenerator() {
 
       <div class="panel form">
         <fieldset>
-          <legend>Jezik koji učiš</legend>
-          <div class="chips">
-            ${AI_LANGS.map(l => `<button type="button" class="chip ${genOpts.aiLang === l ? "on" : ""}" data-act="aiLang" data-lang="${esc(l)}" aria-pressed="${genOpts.aiLang === l}">${esc(l)}</button>`).join("")}
+          <legend>Jezici koje učiš</legend>
+          <div class="chips langs">
+            ${AI_LANGS.map(l => {
+              const sel = aiLangsOf({ langs: genOpts.aiLangs, lang: genOpts.aiLang }), k = sel.indexOf(l);
+              return `<button type="button" class="chip ${k >= 0 ? "on" : ""}" data-act="aiLang" data-lang="${esc(l)}" aria-pressed="${k >= 0}">${k >= 0 && sel.length > 1 ? `<span class="ord">${k + 1}</span>` : ""}${esc(l)}</button>`;
+            }).join("")}
           </div>
+          <p class="hint muted">Možeš izabrati do ${AI_MAX_LANGS} jezika – AI piše iste rečenice na svakom, a pre vežbe biraš jezik ili mešano.</p>
         </fieldset>
 
         <fieldset>
@@ -589,13 +593,24 @@ function renderAiGenerator() {
   view.querySelectorAll("[data-gen]").forEach(cb => cb.addEventListener("change", () => { genOpts[cb.dataset.gen] = cb.checked; saveGenOpts(); }));
   if (genResult) renderGenPreview();
 }
-actions.aiLang = el => { genOpts.aiLang = el.dataset.lang; genResult = null; saveGenOpts(); renderGenerator(); };
+actions.aiLang = el => {
+  const l = el.dataset.lang, cur = aiLangsOf({ langs: genOpts.aiLangs, lang: genOpts.aiLang });
+  if (cur.includes(l)) {
+    if (cur.length === 1) return toast("Izaberi bar jedan jezik.");
+    genOpts.aiLangs = cur.filter(x => x !== l);
+  } else {
+    if (cur.length >= AI_MAX_LANGS) return toast(`AI može najviše ${AI_MAX_LANGS} jezika odjednom.`);
+    genOpts.aiLangs = [...cur, l];
+  }
+  genOpts.aiLang = genOpts.aiLangs[0];
+  genResult = null; saveGenOpts(); renderGenerator();
+};
 actions.aiLevel = el => { genOpts.aiLevel = el.dataset.level; genResult = null; saveGenOpts(); renderGenerator(); };
 actions.aiIdea = el => { genOpts.aiTopic = el.dataset.topic; saveGenOpts(); const inp = $("#aiTopic"); if (inp) inp.value = el.dataset.topic; };
 
 function aiOpts() {
   return {
-    lang: genOpts.aiLang, level: genOpts.aiLevel, topic: genOpts.aiTopic || "",
+    lang: genOpts.aiLang, langs: aiLangsOf({ langs: genOpts.aiLangs, lang: genOpts.aiLang }), level: genOpts.aiLevel, topic: genOpts.aiTopic || "",
     count: Math.min(Math.max(genOpts.count, 3), 15),
     gaps: genOpts.gaps, choice: genOpts.choice, qa: genOpts.qa, random: genOpts.random,
   };
