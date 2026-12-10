@@ -533,3 +533,14 @@ body[data-view="player"] #toast { bottom: calc(96px + env(safe-area-inset-bottom
 .ai-error .btn-row { margin: 0; }
 .spinner { width: 18px; height: 18px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ================= Više jezika ================= */
+.badge-lang { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.lc-lang.multi { font-size: .78rem; letter-spacing: 0; }
+.lang-badge { display: inline-grid; place-items: center; min-width: 2.2rem; height: 1.6rem; border-radius: 8px; background: var(--surface-3); font-size: .78rem; font-weight: 800; }
+.sheet-item.on { outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); }
+.chips.langs .chip .ord { display: inline-grid; place-items: center; width: 1.2rem; height: 1.2rem; margin-right: 4px; border-radius: 50%; background: var(--primary); color: var(--on-primary); font-size: .7rem; font-weight: 800; }
+.ml-inputs { display: grid; gap: 8px; }
+.ml-inputs .ml-row { display: grid; grid-template-columns: 2.6rem 1fr; align-items: center; gap: 8px; }
+.input-with-btn > .grow { flex: 1; min-width: 0; }
+.input-with-btn > .grow input { width: 100%; }

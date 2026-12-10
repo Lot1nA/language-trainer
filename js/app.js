@@ -1,4 +1,4 @@
-import { parseLesson, splitLesson, joinLesson, lessonInfo, langShort, LANGS, shuffle, normalizeText } from "./format.js";
+import { parseLesson, splitLesson, joinLesson, lessonInfo, lessonLangs, splitLangs, langShort, LANGS, MIXED, shuffle, normalizeText } from "./format.js";
 import { checkTyping, checkSpeech, esc } from "./check.js";
 import { playSentence, stopAudio, listen, stopListening, sttSupported, ttsSupported, voicesFor, unlockAudio } from "./audio.js";
 import * as store from "./store.js";
@@ -251,7 +251,7 @@ function lessonCard(l) {
   const info = lessonInfo(l.content);
   return `
     <article class="lesson-card">
-      <div class="lc-lang" aria-hidden="true">${esc(langShort(info.source))}</div>
+      <div class="lc-lang ${info.langs.length > 1 ? "multi" : ""}" aria-hidden="true">${esc(info.langs.length > 2 ? `${info.langs.length} jez.` : info.langs.map(langShort).join("+"))}</div>
       <div class="lc-body">
         <h3 class="lc-title">${esc(l.name)}</h3>
         <p class="lc-meta">${esc(info.source)} → ${esc(info.target)} · ${sentencesLabel(info.count)}</p>
@@ -265,9 +265,9 @@ function lessonCard(l) {
 
 function renderLessons() {
   const lessons = allLessons();
-  const langs = [...new Set(lessons.map(l => lessonInfo(l.content).source))];
+  const langs = [...new Set(lessons.flatMap(l => lessonInfo(l.content).langs))];
   if (langFilter !== "all" && !langs.includes(langFilter)) langFilter = "all";
-  const visible = lessons.filter(l => langFilter === "all" || lessonInfo(l.content).source === langFilter);
+  const visible = lessons.filter(l => langFilter === "all" || lessonInfo(l.content).langs.includes(langFilter));
   const mine = visible.filter(l => !l.builtin);
   const builtin = visible.filter(l => l.builtin);
   const resume = session && !session.finished ? session : null;
@@ -436,10 +436,14 @@ function renderGenerator() {
 
       <div class="panel form">
         <fieldset>
-          <legend>Jezik koji učiš</legend>
-          <div class="chips">
-            ${GEN_LANGS.map(l => `<button type="button" class="chip ${genOpts.lang === l.key ? "on" : ""}" data-act="genLang" data-lang="${l.key}" aria-pressed="${genOpts.lang === l.key}">${esc(l.name)}</button>`).join("")}
+          <legend>Jezici koje učiš</legend>
+          <div class="chips langs">
+            ${GEN_LANGS.map(l => {
+              const k = genLangs().indexOf(l.key);
+              return `<button type="button" class="chip ${k >= 0 ? "on" : ""}" data-act="genLang" data-lang="${l.key}" aria-pressed="${k >= 0}">${k >= 0 && genLangs().length > 1 ? `<span class="ord">${k + 1}</span>` : ""}${esc(l.name)}</button>`;
+            }).join("")}
           </div>
+          <p class="hint muted">${genLangs().length > 1 ? "Iste rečenice dobijaš na svim izabranim jezicima – pre vežbe biraš na kom vežbaš (ili mešano)." : "Možeš izabrati i više jezika – dobićeš iste rečenice na svakom."}</p>
         </fieldset>
 
         <fieldset>
@@ -610,7 +614,19 @@ async function runAiGenerate() {
   }
 }
 
-actions.genLang = el => { genOpts.lang = el.dataset.lang; genResult = null; saveGenOpts(); renderGenerator(); };
+function genLangs() {
+  const valid = (genOpts.langs || []).filter(k => GEN_LANGS.some(l => l.key === k));
+  return valid.length ? valid : [genOpts.lang || "en"];
+}
+actions.genLang = el => {
+  const k = el.dataset.lang, cur = genLangs();
+  if (cur.includes(k)) {
+    if (cur.length === 1) return toast("Izaberi bar jedan jezik.");
+    genOpts.langs = cur.filter(x => x !== k);
+  } else genOpts.langs = [...cur, k];
+  genOpts.lang = genOpts.langs[0];
+  genResult = null; saveGenOpts(); renderGenerator();
+};
 const LEVEL_HINT = {
   A1: "Kratke, jednostavne rečenice: pozdravi, brojevi, osnovne potrebe.",
   A2: "Svakodnevne situacije: kupovina, putovanje, opisivanje navika.",
@@ -649,7 +665,7 @@ actions.generate = async () => {
     $("#genPreview")?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
-  genResult = generateLesson(genOpts);
+  genResult = generateLesson({ ...genOpts, langs: genLangs() });
   renderGenPreview();
   $("#genPreview").scrollIntoView({ behavior: "smooth", block: "start" });
 };
@@ -701,7 +717,7 @@ function renderGenPreview() {
       <label class="switch pv-orig"><input type="checkbox" id="genShowOrig" ${genShowOrig ? "checked" : ""}/><span></span>Prikaži rečenice na stranom jeziku</label>
       <ol class="preview-list">
         ${g.rows.map((x, k) => {
-          const orig = x.parts[0].replace(/@/g, "");
+          const orig = x.parts[0].replace(/@/g, "").split("|").join("  /  ");
           return `
           <li class="${x.on ? "" : "pv-off"}">
             <div class="pv-top">
@@ -782,8 +798,8 @@ function renderEditor(param) {
     draft = { id: l.id, name: l.name, content: l.content };
   }
   const parts = splitLesson(draft.content);
-  const langOptions = LANGS.map(l => l.name);
-  if (!langOptions.includes(parts.source)) langOptions.unshift(parts.source);
+  edLangs = splitLangs(parts.source);
+  if (!edLangs.length) edLangs = ["Engleski"];
 
   view.innerHTML = `
     <div class="page narrow">
@@ -793,10 +809,12 @@ function renderEditor(param) {
         <label class="field"><span>Naziv lekcije</span>
           <input type="text" id="edName" value="${esc(draft.name)}" placeholder="npr. Engleski – putovanje" maxlength="80" />
         </label>
+        <fieldset>
+          <legend>Jezici koji se uče</legend>
+          <div class="chips langs" id="edLangs"></div>
+          <small class="muted">Možeš izabrati više jezika – svaka rečenica onda ima verziju na svakom od njih, a pre vežbe biraš jezik.</small>
+        </fieldset>
         <div class="field-row">
-          <label class="field"><span>Jezik koji se uči</span>
-            <select id="edSource">${langOptions.map(n => `<option ${n === parts.source ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
-          </label>
           <label class="field"><span>Jezik prevoda</span>
             <input type="text" id="edTarget" value="${esc(parts.target)}" />
           </label>
@@ -814,13 +832,13 @@ function renderEditor(param) {
               <option value="qa">Pitanje sa ponuđenim odgovorima</option>
             </select>
           </label>
-          <label class="field"><span>Rečenica na jeziku koji se uči</span>
+          <div class="field"><span>Rečenica na jeziku koji se uči</span>
             <div class="input-with-btn">
-              <input type="text" id="adSentence" placeholder="npr. Where is the train station?" autocomplete="off" autocapitalize="sentences" />
+              <div id="adSentenceBox" class="grow"></div>
               <button type="button" class="btn btn-ghost btn-sm" data-act="markGap" title="Označi izabranu reč kao prazninu">@ Praznina</button>
             </div>
             <small class="muted">Označi reč i klikni „Praznina“ – u audiu će se čuti pištanje umesto nje.</small>
-          </label>
+          </div>
           <label class="field"><span>Prevod</span><input type="text" id="adTranslation" placeholder="npr. Gde je železnička stanica?" autocomplete="off" /></label>
           <div id="adExtra"></div>
           <button type="button" class="btn btn-primary" data-act="addSentence">${icon("plus")}<span>Dodaj u lekciju</span></button>
@@ -839,6 +857,7 @@ function renderEditor(param) {
             <li><code>$Rečenica#Prevod#Pogrešan prevod 1#Pogrešan prevod 2</code> – biraš tačan prevod.</li>
             <li><code>*Pitanje#Prevod#Tačan odgovor#Pogrešan 1#Pogrešan 2</code> – biraš odgovor na pitanje.</li>
             <li><code>@reč@</code> – praznina; <code>@$k$alibracija@</code> otkriva prvo slovo u rešenju.</li>
+            <li>Više jezika: verzije rečenice odvoji sa <code>|</code>, istim redom kao jezici. Npr. <code>Good night!|Gute Nacht!#Laku noć!</code>. Isto važi za odgovore na pitanja; pogrešni prevodi su zajednički.</li>
             <li>Opciono, posle prevoda možeš dodati 5 kontrola Y/N: Slušaj, Govori, Kucanje, Rešenje, Prevod. Npr. <code>Hello.#Zdravo.#Y#N#Y#Y#Y</code> isključuje govor.</li>
           </ul>
         </details>
@@ -865,11 +884,57 @@ function renderEditor(param) {
     return res;
   };
   let t;
-  ["edBody", "edSource", "edTarget", "edRandom"].forEach(id =>
+  ["edBody", "edTarget", "edRandom"].forEach(id =>
     $("#" + id).addEventListener("input", () => { clearTimeout(t); t = setTimeout(validate, 250); }));
   $("#adKind").addEventListener("change", renderAddExtra);
-  renderAddExtra();
+  edValidate = validate;
+  renderEdLangs();
   validate();
+}
+
+let edLangs = ["Engleski"];
+let edValidate = () => {};
+let lastSentenceInput = null;
+
+function renderEdLangs() {
+  const names = [...LANGS.map(l => l.name).filter(n => n !== "Srpski"), ...edLangs.filter(n => !LANGS.some(l => l.name === n))];
+  $("#edLangs").innerHTML = names.map(n => {
+    const k = edLangs.indexOf(n);
+    return `<button type="button" class="chip ${k >= 0 ? "on" : ""}" data-act="edLang" data-lang="${esc(n)}" aria-pressed="${k >= 0}">${k >= 0 && edLangs.length > 1 ? `<span class="ord">${k + 1}</span>` : ""}${esc(n)}</button>`;
+  }).join("");
+  renderAddSentence();
+  renderAddExtra();
+}
+actions.edLang = el => {
+  const n = el.dataset.lang;
+  if (edLangs.includes(n)) {
+    if (edLangs.length === 1) return toast("Lekcija mora imati bar jedan jezik.");
+    edLangs = edLangs.filter(x => x !== n);
+  } else edLangs = [...edLangs, n];
+  renderEdLangs();
+  edValidate();
+};
+
+/** Polje za tekst na jeziku koji se uči – jedno po jeziku kad ih ima više. */
+function mlField(id, placeholder = "") {
+  if (edLangs.length === 1) return `<input type="text" id="${id}" placeholder="${esc(placeholder)}" autocomplete="off" autocapitalize="sentences" />`;
+  return `<div class="ml-inputs">${edLangs.map((n, k) => `
+    <label class="ml-row"><span class="lang-badge" title="${esc(n)}">${esc(langShort(n))}</span>
+      <input type="text" id="${id}-${k}" data-ml="${id}" aria-label="${esc(n)}" autocomplete="off" autocapitalize="sentences" /></label>`).join("")}</div>`;
+}
+function mlValue(id) {
+  if (edLangs.length === 1) return normalizeText($("#" + id)?.value || "");
+  const v = edLangs.map((_, k) => normalizeText($(`#${id}-${k}`)?.value || ""));
+  while (v.length && !v[v.length - 1]) v.pop();
+  return v.join("|");
+}
+function mlClear(id) {
+  document.querySelectorAll(`#${id}, [data-ml="${id}"]`).forEach(el => (el.value = ""));
+}
+function renderAddSentence() {
+  $("#adSentenceBox").innerHTML = mlField("adSentence", "npr. Where is the train station?");
+  lastSentenceInput = null;
+  $("#adSentenceBox").addEventListener("focusin", e => { if (e.target.matches("input")) lastSentenceInput = e.target; });
 }
 
 function renderAddExtra() {
@@ -880,16 +945,14 @@ function renderAddExtra() {
         <label class="field"><span>Pogrešan prevod 2</span><input type="text" id="adW2" autocomplete="off" /></label>
       </div>`
     : kind === "qa" ? `
-      <label class="field"><span>Tačan odgovor (na jeziku koji se uči)</span><input type="text" id="adA" autocomplete="off" /></label>
-      <div class="field-row">
-        <label class="field"><span>Pogrešan odgovor 1</span><input type="text" id="adW1" autocomplete="off" /></label>
-        <label class="field"><span>Pogrešan odgovor 2</span><input type="text" id="adW2" autocomplete="off" /></label>
-      </div>` : "";
+      <div class="field"><span>Tačan odgovor (na jeziku koji se uči)</span>${mlField("adA")}</div>
+      <div class="field"><span>Pogrešan odgovor 1</span>${mlField("adW1")}</div>
+      <div class="field"><span>Pogrešan odgovor 2</span>${mlField("adW2")}</div>` : "";
 }
 
 function editorContent() {
   return joinLesson({
-    source: $("#edSource").value,
+    source: edLangs.join("|"),
     target: $("#edTarget").value.trim() || "Srpski",
     random: $("#edRandom").checked,
     body: $("#edBody").value,
@@ -897,7 +960,7 @@ function editorContent() {
 }
 
 actions.markGap = () => {
-  const inp = $("#adSentence");
+  const inp = lastSentenceInput || $("#adSentence") || $("#adSentence-0");
   let { selectionStart: s, selectionEnd: e, value: v } = inp;
   if (s === e) {
     // Bez selekcije: uzmi reč na kojoj je kursor.
@@ -912,26 +975,28 @@ actions.markGap = () => {
 actions.addSentence = () => {
   const val = id => normalizeText($(id)?.value || "");
   const kind = $("#adKind").value;
-  const s = val("#adSentence"), tr = val("#adTranslation");
-  const fields = [s, tr, val("#adA"), val("#adW1"), val("#adW2")];
+  const qa = kind === "qa";
+  const s = mlValue("adSentence"), tr = val("#adTranslation");
+  const ans = id => (qa ? mlValue(id) : val("#" + id));
+  const fields = [s, tr, ans("adA"), ans("adW1"), ans("adW2")];
   if (fields.some(f => f.includes("#"))) return toast("Znak # nije dozvoljen u tekstu.", "bad");
   if (!s || !tr) return toast("Unesi rečenicu i prevod.", "bad");
   let line = `${s}#${tr}`;
   if (kind === "choice") {
-    const w = [val("#adW1"), val("#adW2")].filter(Boolean);
+    const w = [ans("adW1"), ans("adW2")].filter(Boolean);
     if (!w.length) return toast("Unesi bar jedan pogrešan prevod.", "bad");
     line = `$${line}#${w.join("#")}`;
   }
   if (kind === "qa") {
-    const a = val("#adA"), w = [val("#adW1"), val("#adW2")].filter(Boolean);
+    const a = ans("adA"), w = [ans("adW1"), ans("adW2")].filter(Boolean);
     if (!a || !w.length) return toast("Unesi tačan i bar jedan pogrešan odgovor.", "bad");
     line = `*${line}#${a}#${w.join("#")}`;
   }
   const body = $("#edBody");
   body.value = (body.value.trim() ? body.value.replace(/\s+$/, "") + "\n" : "") + line;
   body.dispatchEvent(new Event("input"));
-  ["#adSentence", "#adTranslation", "#adA", "#adW1", "#adW2"].forEach(id => { const el = $(id); if (el) el.value = ""; });
-  $("#adSentence").focus();
+  ["adSentence", "adTranslation", "adA", "adW1", "adW2"].forEach(mlClear);
+  ($("#adSentence") || $("#adSentence-0")).focus();
   toast("Rečenica je dodata.", "ok");
 };
 
@@ -1010,12 +1075,35 @@ function newItemState() {
   };
 }
 
-function startSession({ title, content, lessonId = null, gen = null, isReview = false }) {
-  const parsed = parseLesson(content);
+/** Lekcija sa više jezika: pitaj na kom jeziku se vežba. */
+function pickLanguage(langs) {
+  const last = settings.lastLang;
+  return new Promise(resolve => {
+    openDialog(`
+      <div class="dlg-body sheet">
+        <h2 id="dlgTitle">Na kom jeziku vežbaš?</h2>
+        <p class="muted">Ova lekcija ima ${langs.length} jezika.</p>
+        <div class="sheet-list">
+          ${langs.map(l => `<button type="button" class="sheet-item ${l === last ? "on" : ""}" data-dlg="${esc(l)}"><span class="lang-badge">${esc(langShort(l))}</span><span>${esc(l)}</span></button>`).join("")}
+          <button type="button" class="sheet-item ${last === MIXED ? "on" : ""}" data-dlg="${MIXED}">${icon("lang")}<span>Mešano – svaka rečenica na drugom jeziku</span></button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-block" data-dlg="">Otkaži</button>
+      </div>`, v => resolve(v || null));
+  });
+}
+
+async function startSession({ title, content, lessonId = null, gen = null, isReview = false, lang }) {
+  const langs = lessonLangs(content);
+  if (langs.length > 1 && lang === undefined) {
+    lang = await pickLanguage(langs);
+    if (!lang) return;
+    updateSettings({ lastLang: lang });
+  }
+  const parsed = parseLesson(content, lang);
   if (parsed.errors.length) return errorsDialog("Lekcija ima greške", parsed.errors);
   const items = parsed.meta.random ? shuffle(parsed.items) : parsed.items;
   session = {
-    title, content, lessonId, gen, isReview, meta: parsed.meta, items,
+    title, content, lessonId, gen, isReview, lang, meta: parsed.meta, items,
     st: items.map(newItemState), index: 0,
     started: Date.now(), finished: false, saved: false,
   };
@@ -1095,6 +1183,7 @@ function renderCard({ autoplay = false } = {}) {
   $("#card").innerHTML = `
     <div class="card-head">
       <span class="badge badge-${it.kind}">${KIND_LABEL[it.kind]}</span>
+      ${session.meta.multi ? `<span class="badge badge-lang" title="${esc(it.lang)}">${esc(it.lang)}</span>` : ""}
       <span class="muted">${i + 1} / ${session.items.length}</span>
       <span class="spacer"></span>
       <div class="tasks" id="tasks"></div>
@@ -1120,7 +1209,7 @@ function renderCard({ autoplay = false } = {}) {
     ${n.typing ? `
       <div class="type-box">
         <label class="sr-only" for="inp">Ukucaj rečenicu</label>
-        <textarea id="inp" rows="1" lang="${esc(session.meta.code)}" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Ukucaj šta čuješ…">${esc(s.typed)}</textarea>
+        <textarea id="inp" rows="1" lang="${esc(it.code || session.meta.code)}" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Ukucaj šta čuješ…">${esc(s.typed)}</textarea>
         <div class="type-actions">
           ${micBtn}
           <button class="btn btn-check" data-act="check" id="btnCheck">${icon("check")}<span>Proveri</span></button>
@@ -1265,8 +1354,9 @@ actions.listen = async () => {
   btn?.classList.add("playing");
   session.st[i].listened = true;
   refreshPlayer();
-  const voiceName = settings.voices?.[session.meta.code.slice(0, 2)] || "";
-  await playSentence(it.display, session.meta.code, { rate: settings.rate, voiceName });
+  const code = it.code || session.meta.code;
+  const voiceName = settings.voices?.[code.slice(0, 2)] || "";
+  await playSentence(it.display, code, { rate: settings.rate, voiceName });
   btn?.classList.remove("playing");
   if (session && session.index === i && isSolved(i) === false) {
     const inp = $("#inp");
@@ -1317,7 +1407,7 @@ actions.speak = async () => {
   if (s.listening) { stopListening(); s.listening = false; return refreshPlayer(); }
   s.listening = true;
   refreshPlayer();
-  const res = await listen(session.meta.code);
+  const res = await listen(session.items[i].code || session.meta.code);
   if (!session || session.index !== i) return;
   s.listening = false;
   if (res.error) {
@@ -1526,9 +1616,10 @@ function reviewNotice(sum) {
 
 actions.sayResult = el => {
   const it = session.items[+el.dataset.i];
-  playSentence(it.text, session.meta.code, { rate: settings.rate, voiceName: settings.voices?.[session.meta.code.slice(0, 2)] });
+  const code = it.code || session.meta.code;
+  playSentence(it.text, code, { rate: settings.rate, voiceName: settings.voices?.[code.slice(0, 2)] });
 };
-actions.retryAll = () => startSession({ title: session.title, content: session.content, lessonId: session.lessonId, gen: session.gen });
+actions.retryAll = () => startSession({ title: session.title, content: session.content, lessonId: session.lessonId, gen: session.gen, lang: session.lang });
 actions.retryErrors = () => {
   const keep = session.items.map((_, i) => i).filter(missed);
   const old = session;
@@ -1550,7 +1641,7 @@ actions.genAgain = () => {
     setTimeout(() => actions.generate(), 0);
     return;
   }
-  genResult = generateLesson(genOpts);
+  genResult = generateLesson({ ...genOpts, langs: genLangs() });
   startSession({ title: genResult.name, content: genResult.content, gen: { ...genOpts } });
 };
 
@@ -1613,7 +1704,7 @@ actions.clearHistory = async () => {
 // Podešavanja
 // ====================================================================
 actions.settings = () => {
-  const code = session && document.body.dataset.view === "player" ? session.meta.code : null;
+  const code = session && document.body.dataset.view === "player" ? (session.items[session.index]?.code || session.meta.code) : null;
   const voices = code ? voicesFor(code) : [];
   const langKey = code?.slice(0, 2);
   openDialog(`
@@ -1635,7 +1726,7 @@ actions.settings = () => {
         </select>
       </label>
       ${code ? `
-        <label class="field"><span>Glas za ${esc(session.meta.source)}</span>
+        <label class="field"><span>Glas za ${esc(session.items[session.index]?.lang || session.meta.source)}</span>
           <select name="voice">
             <option value="">Automatski (najbolji dostupan)</option>
             ${voices.map(v => `<option value="${esc(v.name)}" ${settings.voices?.[langKey] === v.name ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}

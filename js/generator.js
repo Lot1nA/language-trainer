@@ -46,11 +46,13 @@ export function availableCount(topics, levels = Object.keys(LEVELS)) {
 }
 
 /**
- * opts: { lang: "en", topics: [...], levels: ["A1"], count: 10, gaps: true, choice: true, qa: true, random: true }
+ * opts: { langs: ["en", "de"] (ili lang: "en"), topics: [...], levels: ["A1"], count: 10, gaps: true, choice: true, qa: true, random: true }
+ * Sa više jezika svaka rečenica dobija verziju na svakom jeziku (razdvojene sa |).
  * Vraća { name, content, items: [{ sentence, translation, kind }] }
  */
 export function generateLesson(opts) {
-  const L = langInfo(opts.lang);
+  const keys = (opts.langs?.length ? opts.langs : [opts.lang]).filter(Boolean);
+  const Ls = (keys.length ? keys : ["en"]).map(langInfo);
   const topics = opts.topics?.length ? opts.topics : Object.keys(TOPICS);
   const topicSet = new Set(topics);
   const levels = opts.levels?.length ? opts.levels : Object.keys(LEVELS);
@@ -71,23 +73,28 @@ export function generateLesson(opts) {
   // Pogrešni ponuđeni odgovori se biraju sa istog nivoa, da ne bi bili očigledni.
   const sameLevel = SENTENCES.filter(s => levelSet.has(s[LEVEL_COL]));
   const allSr = (sameLevel.length >= 6 ? sameLevel : SENTENCES).map(s => s[1]);
-  const qaCol = 2 + (L.col - 2) * 2; // kolona pitanja u QA tabeli
+  const qaCol = L => 2 + (L.col - 2) * 2; // kolona pitanja u QA tabeli
   const sameLevelQa = QA.filter(q => levelSet.has(q[QA_LEVEL_COL]));
-  const allAnswers = (sameLevelQa.length >= 3 ? sameLevelQa : QA).map(q => q[qaCol + 1]);
+  const answerRows = sameLevelQa.length >= 3 ? sameLevelQa : QA;
 
   const lines = [];
   const items = [];
 
   normal.forEach((row, idx) => {
-    let text = row[L.col];
     const sr = row[1];
     const asChoice = opts.choice && (opts.gaps ? idx % 3 === 2 : idx % 2 === 1);
-    if (opts.gaps && !asChoice && Math.random() < 0.8) {
-      text = addGap(text, L.key);
-      // Na višim nivoima duže rečenice dobijaju i drugu prazninu.
-      const advanced = row[LEVEL_COL] === "B1" || row[LEVEL_COL] === "B2";
-      if (advanced && text.split(" ").length >= 9 && Math.random() < (row[LEVEL_COL] === "B2" ? 0.8 : 0.4)) text = addGap(text, L.key);
-    }
+    const withGap = opts.gaps && !asChoice && Math.random() < 0.8;
+    const advanced = row[LEVEL_COL] === "B1" || row[LEVEL_COL] === "B2";
+    const second = Math.random() < (row[LEVEL_COL] === "B2" ? 0.8 : 0.4);
+    const text = Ls.map(L => {
+      let t = row[L.col];
+      if (withGap) {
+        t = addGap(t, L.key);
+        // Na višim nivoima duže rečenice dobijaju i drugu prazninu.
+        if (advanced && second && t.split(" ").length >= 9) t = addGap(t, L.key);
+      }
+      return t;
+    }).join("|");
     if (asChoice) {
       const wrong = pickOthers(allSr, [sr], 2);
       lines.push(`$${text}#${sr}#Y#Y#Y#Y#Y#${wrong.join("#")}`);
@@ -99,8 +106,12 @@ export function generateLesson(opts) {
   });
 
   qaPool.slice(0, qaCount).forEach(row => {
-    const q = row[qaCol], a = row[qaCol + 1];
-    const wrong = pickOthers(allAnswers, [a], 2);
+    const q = Ls.map(L => row[qaCol(L)]).join("|");
+    const a = Ls.map(L => row[qaCol(L) + 1]).join("|");
+    // Pogrešni odgovori se biraju kao redovi, da bi na svim jezicima značili isto.
+    const first = qaCol(Ls[0]) + 1;
+    const wrongRows = shuffle(answerRows.filter(r => r[first] !== row[first])).slice(0, 2);
+    const wrong = wrongRows.map(r => Ls.map(L => r[qaCol(L) + 1]).join("|"));
     lines.push(`*${q}#${row[1]}#Y#Y#Y#Y#Y#${a}#${wrong.join("#")}`);
     items.push({ sentence: q, translation: row[1], kind: "qa", answer: a, level: row[QA_LEVEL_COL] });
   });
@@ -109,9 +120,10 @@ export function generateLesson(opts) {
   const topicNames = topics.length === Object.keys(TOPICS).length ? "Mešovito" : topics.map(t => TOPICS[t]).join(", ");
   const date = new Date().toLocaleDateString("sr-Latn-RS", { day: "numeric", month: "numeric" });
   const levelName = levels.length === Object.keys(LEVELS).length ? "" : ` ${levels.join("/")}`;
+  const langName = Ls.length > 2 ? `${Ls.length} jezika` : Ls.map(L => L.name).join(" + ");
   return {
-    name: `${L.name}${levelName} – ${topicNames} (${date})`,
-    content: `${L.name}#Srpski#${order}\n${lines.join("\n")}\n`,
+    name: `${langName}${levelName} – ${topicNames} (${date})`,
+    content: `${Ls.map(L => L.name).join("|")}#Srpski#${order}\n${lines.join("\n")}\n`,
     items,
   };
 }

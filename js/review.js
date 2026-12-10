@@ -39,7 +39,8 @@ export function recordSession(meta, results, now = Date.now()) {
 
   for (const { item, outcome } of results) {
     if (!item.line) continue;
-    const key = keyOf(meta.source, item.text);
+    const source = item.lang || meta.source;
+    const key = keyOf(source, item.text);
     const existing = byKey.get(key);
     if (outcome === "miss") {
       if (existing) {
@@ -47,7 +48,7 @@ export function recordSession(meta, results, now = Date.now()) {
         summary.again++;
       } else {
         const entry = {
-          key, source: meta.source, target: meta.target,
+          key, source, target: meta.target,
           line: item.line, text: item.text, translation: item.translation,
           box: 0, due: dueIn(1, now), added: now, lapses: 1,
         };
