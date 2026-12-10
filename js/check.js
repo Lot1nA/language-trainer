@@ -99,7 +99,10 @@ export function checkSpeech(alternatives, display) {
   const target = stripMarkers(display);
   const key = speechKey(target);
   const hit = alternatives.find(a => speechKey(a) === key);
-  if (hit) return { ok: true, heard: target, html: esc(target) };
+  if (hit) {
+    const raw = normalizeText(hit);
+    return { ok: true, heard: raw, html: esc(raw), target };
+  }
   const heard = normalizeText(alternatives[0] || "");
   const eq = (a, b) => speechKey(a) === speechKey(b);
   return { ok: false, heard, html: diffHtml(heard, target, eq) };

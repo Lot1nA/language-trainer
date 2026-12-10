@@ -656,22 +656,69 @@ actions.generate = async () => {
 
 const KIND_LABEL = { dictation: "Diktat", choice: "Izbor prevoda", qa: "Pitanje" };
 
+// Opcije po rečenici (kolone 3–7 u formatu lekcije)
+const ROW_FLAGS = [
+  { key: "listen", label: "Slušanje" },
+  { key: "speak", label: "Govor" },
+  { key: "check", label: "Kucanje" },
+  { key: "answer", label: "Rešenje" },
+  { key: "translation", label: "Prevod" },
+];
+let genShowOrig = false;
+
+/** Rastavi sadržaj generisane lekcije na redove koje korisnik može da podešava. */
+function genRowsFrom(r) {
+  const [header, ...lines] = r.content.split("\n").filter(l => l.trim());
+  const levelOf = tr => r.items.find(it => it.translation === tr)?.level || "";
+  const rows = lines.map(line => {
+    const prefix = line[0] === "$" || line[0] === "*" ? line[0] : "";
+    const parts = (prefix ? line.slice(1) : line).split("#");
+    if (parts.length < 7) parts.splice(2, 0, "Y", "Y", "Y", "Y", "Y");
+    return {
+      prefix, parts, on: true,
+      kind: prefix === "*" ? "qa" : prefix === "$" ? "choice" : "dictation",
+      level: levelOf(parts[1]),
+    };
+  });
+  return { header, rows };
+}
+function genRowsContent(g) {
+  return `${g.header}\n${g.rows.filter(x => x.on).map(x => x.prefix + x.parts.join("#")).join("\n")}\n`;
+}
+
 function renderGenPreview() {
   const r = genResult;
+  if (!r.rows) r.rows = genRowsFrom(r);
+  const g = r.rows;
+  const active = g.rows.filter(x => x.on).length;
   $("#genPreview").innerHTML = `
     <section class="panel">
       <div class="panel-head">
         <h2>${esc(r.name)}</h2>
-        <span class="muted">${sentencesLabel(r.items.length)}</span>
+        <span class="muted">${sentencesLabel(active)}</span>
       </div>
-      <p class="muted">Rečenice na stranom jeziku su skrivene da ne bi pokvarile diktat – videćeš ih tokom vežbe.</p>
+      <p class="muted">Za svaku rečenicu izaberi šta želiš da vežbaš – isključene opcije se neće pojaviti, a rečenicu možeš i potpuno izbaciti.</p>
+      <label class="switch pv-orig"><input type="checkbox" id="genShowOrig" ${genShowOrig ? "checked" : ""}/><span></span>Prikaži rečenice na stranom jeziku</label>
       <ol class="preview-list">
-        ${r.items.map(it => `
-          <li>
-            <span class="badges"><span class="badge badge-${it.kind}">${KIND_LABEL[it.kind]}</span><span class="badge badge-level">${it.level || ""}</span></span>
-            <span class="pv-text">${esc(it.translation)}</span>
-            <span class="pv-tr muted">${it.kind === "qa" ? "pitanje sa ponuđenim odgovorima" : it.sentence.includes("@") ? "sa prazninom" : "cela rečenica"}</span>
-          </li>`).join("")}
+        ${g.rows.map((x, k) => {
+          const orig = x.parts[0].replace(/@/g, "");
+          return `
+          <li class="${x.on ? "" : "pv-off"}">
+            <div class="pv-top">
+              <span class="badges"><span class="badge badge-${x.kind}">${KIND_LABEL[x.kind]}</span>${x.level ? `<span class="badge badge-level">${x.level}</span>` : ""}</span>
+              <button class="btn btn-ghost btn-sm pv-toggle" data-act="genRowOn" data-k="${k}" aria-pressed="${x.on}">${x.on ? "Izbaci" : "Vrati"}</button>
+            </div>
+            <span class="pv-text">${esc(x.parts[1])}</span>
+            ${genShowOrig ? `<span class="pv-orig-text">${esc(orig)}</span>` : ""}
+            <span class="pv-tr muted">${x.kind === "qa" ? "pitanje sa ponuđenim odgovorima" : x.kind === "choice" ? "izbor prevoda" : x.parts[0].includes("@") ? "sa prazninom" : "cela rečenica"}</span>
+            ${x.on ? `<div class="pv-flags" role="group" aria-label="Opcije za ovu rečenicu">
+              ${ROW_FLAGS.map((f, j) => {
+                const on = (x.parts[2 + j] || "Y").toUpperCase() === "Y";
+                return `<button class="flag-chip ${on ? "on" : ""}" data-act="genFlag" data-k="${k}" data-j="${j}" aria-pressed="${on}">${esc(f.label)}</button>`;
+              }).join("")}
+            </div>` : ""}
+          </li>`;
+        }).join("")}
       </ol>
       <div class="btn-row">
         <button class="btn btn-primary" data-act="genPractice">${icon("play")}<span>Vežbaj</span></button>
@@ -680,15 +727,42 @@ function renderGenPreview() {
         <button class="btn btn-ghost" data-act="generate">${icon("refresh")}<span>Ponovo</span></button>
       </div>
     </section>`;
+  $("#genShowOrig").addEventListener("change", e => {
+    genShowOrig = e.target.checked;
+    const y = window.scrollY; renderGenPreview(); window.scrollTo(0, y);
+  });
 }
 
-actions.genPractice = () => startSession({ title: genResult.name, content: genResult.content, gen: { ...genOpts } });
+/** Sadržaj sa primenjenim izborima korisnika; null ako su sve rečenice izbačene. */
+function genContent() {
+  if (!genResult.rows) return genResult.content;
+  if (!genResult.rows.rows.some(x => x.on)) { toast("Uključi bar jednu rečenicu.", "bad"); return null; }
+  return genRowsContent(genResult.rows);
+}
+actions.genFlag = el => {
+  const x = genResult.rows.rows[+el.dataset.k], p = 2 + +el.dataset.j;
+  x.parts[p] = (x.parts[p] || "Y").toUpperCase() === "Y" ? "N" : "Y";
+  const y = window.scrollY; renderGenPreview(); window.scrollTo(0, y);
+};
+actions.genRowOn = el => {
+  const x = genResult.rows.rows[+el.dataset.k];
+  x.on = !x.on;
+  const y = window.scrollY; renderGenPreview(); window.scrollTo(0, y);
+};
+actions.genPractice = () => {
+  const content = genContent();
+  if (content) startSession({ title: genResult.name, content, gen: { ...genOpts } });
+};
 actions.genSave = () => {
-  store.saveLesson({ name: genResult.name, content: genResult.content });
+  const content = genContent();
+  if (!content) return;
+  store.saveLesson({ name: genResult.name, content });
   toast("Lekcija je sačuvana u „Moje lekcije“.", "ok");
 };
 actions.genEdit = () => {
-  editorDraft = { id: null, name: genResult.name, content: genResult.content };
+  const content = genContent();
+  if (!content) return;
+  editorDraft = { id: null, name: genResult.name, content };
   go("#/uredi/nacrt");
 };
 
@@ -1161,7 +1235,7 @@ function renderFeedback() {
   const parts = [];
   if (s.speech) {
     parts.push(s.speech.ok
-      ? `<div class="fb fb-ok">${icon("check")}<div><b>Tačan izgovor!</b></div></div>`
+      ? `<div class="fb fb-ok">${icon("check")}<div><b>Tačan izgovor!</b> Čuo sam:<div class="diff">${s.speech.html}</div></div></div>`
       : `<div class="fb fb-bad">${icon("mic")}<div><b>Čuo sam:</b><div class="diff">${s.speech.html || "<i>ništa</i>"}</div></div></div>`);
   }
   if (s.typing) {
