@@ -183,7 +183,7 @@ button { font: inherit; color: inherit; }
 .chip.on { background: color-mix(in srgb, var(--primary) 22%, var(--surface)); border-color: var(--primary); color: var(--text); }
 
 /* ================= Početna ================= */
-.hero { display: grid; gap: 16px; padding: 22px; border-radius: calc(var(--radius) + 4px); background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 20%, var(--surface)), color-mix(in srgb, var(--violet) 16%, var(--surface))); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.hero { display: grid; gap: 16px; margin-bottom: 20px; padding: 22px; border-radius: calc(var(--radius) + 4px); background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 20%, var(--surface)), color-mix(in srgb, var(--violet) 16%, var(--surface))); border: 1px solid var(--border); box-shadow: var(--shadow); }
 .hero h1 { margin-bottom: 6px; }
 .hero p { margin: 0; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -203,21 +203,17 @@ button { font: inherit; color: inherit; }
 
 .lesson-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 .lesson-card {
-  display: grid; grid-template-columns: auto 1fr; gap: 12px 14px; align-items: center;
+  display: grid; grid-template-columns: auto 1fr; gap: 12px 14px; align-items: center; align-content: space-between;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow);
   transition: border-color .15s, transform .15s;
 }
 .lesson-card:hover { border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); }
 .lc-lang { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; font-weight: 800; letter-spacing: .04em; background: linear-gradient(135deg, var(--primary), var(--violet)); color: #fff; }
-.lc-title { font-size: 1.02rem; margin: 0; overflow-wrap: anywhere; }
+.lc-title { font-size: 1.02rem; margin: 0; overflow-wrap: break-word; hyphens: auto; }
 .lc-meta { margin: 2px 0 0; color: var(--muted); font-size: .86rem; }
 .lc-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
 .lc-actions .btn { flex: 1; }
-@media (min-width: 520px) {
-  .lesson-card { grid-template-columns: auto 1fr auto; }
-  .lc-actions { grid-column: auto; }
-  .lc-actions .btn { flex: none; }
-}
+
 
 /* ================= Forme ================= */
 .form { display: grid; gap: 16px; }
@@ -266,11 +262,16 @@ input[type="range"] { width: 100%; accent-color: var(--primary); height: 32px; }
 .ed-status.ok { color: var(--ok); font-weight: 600; }
 .ed-status.bad { color: var(--bad); }
 .ed-status ul { margin: 6px 0 0; padding-left: 18px; }
-.sticky-actions { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0; background: linear-gradient(transparent, var(--bg) 30%); }
+/* Na telefonu traka sa dugmićima ostaje dole, na punoj pozadini (ne preklapa sadržaj providno). */
+.sticky-actions {
+  position: sticky; bottom: 0; z-index: 5; margin: 16px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--border);
+}
+@media (min-width: 760px) { .sticky-actions { position: static; margin: 16px 0 0; padding: 0; border: 0; background: none; } }
 
 /* ================= Generator ================= */
 .preview-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; counter-reset: pv; }
-.preview-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.preview-list li { display: grid; grid-template-columns: 7.2rem 1fr; align-items: start; gap: 2px 10px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
 .preview-list > li > .badge { grid-row: span 2; align-self: start; }
 .pv-text { font-weight: 600; }
 .pv-tr { font-size: .9rem; }
@@ -385,8 +386,12 @@ input[type="range"] { width: 100%; accent-color: var(--primary); height: 32px; }
 .player-nav {
   position: sticky; bottom: 0; z-index: 5;
   display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px;
-  padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); margin-top: auto;
-  background: linear-gradient(transparent, var(--bg) 35%);
+  margin: auto -12px 0; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--border);
+}
+/* Na računaru ima dovoljno mesta – dugmad stoje ispod kartice, bez lepljenja za dno. */
+@media (min-width: 760px) {
+  .player-nav { position: static; margin: 4px 0 0; padding: 0 0 16px; border: 0; background: none; }
 }
 .player-nav .btn { min-height: 52px; }
 .btn.pulse { animation: glow 1.6s ease-in-out infinite; }
@@ -404,7 +409,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); height: 32px; }
 .ring span { display: grid; place-items: center; width: 88px; height: 88px; border-radius: 50%; background: var(--surface); font-size: 1.5rem; font-weight: 800; }
 .result-list, .history-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
 .result-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
-.result-list li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.result-list li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: break-word; }
 .rl-icon { color: var(--ok); padding-top: 2px; }
 .result-list li.has-err .rl-icon { color: var(--warn); }
 .result-list .icon-btn { width: 40px; height: 40px; }
@@ -419,7 +424,7 @@ input[type="range"] { width: 100%; accent-color: var(--primary); height: 32px; }
 .stat span { color: var(--muted); font-size: .85rem; }
 .history-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
 .hl-main { flex: 1; min-width: 0; display: grid; }
-.hl-main b { overflow-wrap: anywhere; }
+.hl-main b { overflow-wrap: break-word; }
 .hl-main span { font-size: .84rem; }
 .hl-score { font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--surface-3); white-space: nowrap; }
 .hl-score.perfect { background: var(--ok-soft); color: var(--ok); }
@@ -480,3 +485,7 @@ body[data-view="player"] #toast { bottom: calc(96px + env(safe-area-inset-bottom
 .badges { display: flex; flex-direction: column; gap: 4px; grid-row: span 2; align-self: start; align-items: flex-start; }
 .badge-level { background: var(--surface-3); color: var(--muted); }
 .badge-level:empty { display: none; }
+@media (max-width: 600px) {
+  .preview-list li { grid-template-columns: 1fr; }
+  .preview-list .badges { flex-direction: row; grid-row: auto; margin-bottom: 4px; }
+}
